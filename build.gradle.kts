@@ -23,3 +23,8 @@ if (project.findProperty("bellow.clienttest") == "true") {
         }
     }
 }
+
+// Checks height_limits.txt against the mods of the pack: ./gradlew test -Pbellow.modsDir=/path/to/mods
+project.findProperty("bellow.modsDir")?.let { dir ->
+    tasks.withType<Test>().configureEach { systemProperty("bellow.modsDir", dir) }
+}

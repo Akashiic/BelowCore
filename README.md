@@ -103,6 +103,7 @@ SHA-256 de cada jar.
 ```bash
 ./gradlew build                      # jar em build/libs (defina VERSION=... se não houver tag git)
 ./gradlew test                       # testes unitários
+./gradlew test -Pbellow.modsDir=<pasta mods>       # idem, mais a lista de limites dos mods contra os jars do pack
 tools/selftest.sh                    # servidor, 3 fases (cria → gera/verifica → relê do disco numa JVM nova)
 tools/selftest.sh -Pbellow.compatRun=true          # idem com EFR + EndlessIDs + ArchaicFix + Hodgepodge
 tools/clienttest.sh                                # cliente headless (xvfb), renderer vanilla
