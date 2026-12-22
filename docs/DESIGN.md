@@ -962,6 +962,8 @@ servidor da §10.9, fase `full`, piso −128, sem outro gerador:
 | robô | caminho de Y 2 a Y −29; zona sorteia de −128 a 318 |
 | padrões "flatten" e "horizon" | começam embaixo da caixa em Y −30 |
 | explosão do IC2 em Y −40 e Y −125 | destrói os blocos |
+| `compat` (sem o VitaGenesis; o gerador do Allthemodium ocupa a camada, que fica sem piso) | três rodadas, ~600 perdas só no fundo, sempre no mesmo lugar: a implosão do caos do Draconic, criada pela própria sonda, que parava em Y 0. A borda da cratera (raio 150, alcance menor quanto mais fundo) explica 626 das 629 da última rodada; o controle fica 22 blocos abaixo da origem dela e o fundo, 12. Os bichos que caíram, caíram pela falta de piso |
+| `compatrecheck`: 13 bichos e 109 blocos sorteados entre os acusados, isolados | todos iguais nas duas alturas; minerador do IC2 em Y −108 cava como o de Y 60 |
 
 Os outros métodos da lista foram conferidos no código antes e depois da troca e pelo verificador, não um a um em jogo. A
 tela do Digital Miner é só do cliente e não foi aberta em teste.

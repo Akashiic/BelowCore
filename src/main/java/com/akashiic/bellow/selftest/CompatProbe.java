@@ -120,6 +120,9 @@ public final class CompatProbe {
             probe.out.add("INFO isolated recheck of " + probe.only.size() + " flagged items");
             probe.place();
             probe.entities();
+            // Again here, with few other machines around: a busy server skips tile entity ticks.
+            probe.mechanics = new MechanicsProbe(probe.world, probe.ox - 20, probe.oz + 4);
+            probe.mechanics.setup(probe.out);
             probe.findings += EntityLimitProbe.run(probe.world, probe.ox - 20, probe.oz - 20, probe.out);
             FMLCommonHandler.instance()
                 .bus()

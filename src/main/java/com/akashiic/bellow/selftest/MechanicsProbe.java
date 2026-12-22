@@ -21,7 +21,9 @@ final class MechanicsProbe {
     private final WorldServer world;
     private final int x0, z0;
     private final int floor;
-    private Miner surfaceMiner, deepMiner;
+    /** Up in the vanilla layer: tells a limit at the bottom from machines that simply got few ticks. */
+    private static final int CONTROL_Y = 60;
+    private Miner surfaceMiner, deepMiner, controlMiner;
     private TileEntity magnetizer;
     private int magX, magZ, magTop;
 
@@ -51,8 +53,13 @@ final class MechanicsProbe {
             return;
         }
         try {
+            // The bedrock of Y 0 stays where the layer below is still empty, and no miner digs bedrock.
+            this.world.setBlock(this.x0, 0, this.z0, Blocks.stone, 0, 2);
             this.surfaceMiner = this.miner(this.x0, 2, this.z0); // ~5 blocks per 1200 ticks in deepslate
             this.deepMiner = this.miner(this.x0 + 6, this.floor + 20, this.z0);
+            for (int y = CONTROL_Y - 2; y > CONTROL_Y - 20; y--)
+                this.world.setBlock(this.x0 + 18, y, this.z0, Blocks.stone, 0, 2);
+            this.controlMiner = this.miner(this.x0 + 18, CONTROL_Y, this.z0);
             this.magnetizerSetup();
             out.add(
                 "INFO IC2 machines placed: miner(surface)=" + (this.surfaceMiner != null)
@@ -68,7 +75,7 @@ final class MechanicsProbe {
     /** Called every tick: machines only run while powered and stocked. */
     void tick() {
         try {
-            for (Miner m : new Miner[] { this.surfaceMiner, this.deepMiner }) {
+            for (Miner m : new Miner[] { this.surfaceMiner, this.deepMiner, this.controlMiner }) {
                 if (m == null) continue;
                 setField(m.te, "energy", 10000.0D);
                 ItemStack pipes = ic2Item("miningPipe").copy();
@@ -84,6 +91,13 @@ final class MechanicsProbe {
     /** Returns the number of failed checks. */
     int report(List<String> out) {
         int failed = 0;
+        if (this.controlMiner != null) {
+            out.add(
+                "INFO IC2 miner control (Y " + CONTROL_Y
+                    + ") dug "
+                    + (CONTROL_Y - this.pipeTip(this.controlMiner))
+                    + " blocks in the same time");
+        }
         if (this.surfaceMiner != null) {
             int tip = this.pipeTip(this.surfaceMiner);
             boolean ok = tip < 0;
