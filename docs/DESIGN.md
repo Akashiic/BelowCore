@@ -900,7 +900,7 @@ Fases da `tools/crucibletest.sh` com o VitaGenesis gerando a camada:
 
 | fase | resultado |
 |---|---|
-| `full` sem outro gerador | PASS, 128 verificações |
+| `full` sem outro gerador | PASS, 127 verificações |
 | `full` com o VitaGenesis | reprovam só 4 verificações que supõem o gerador de teste sozinho (câmaras escavadas que o VitaGenesis preenche) |
 | self-test do VitaGenesis (`bootstrap`, `full`, `reload`) | PASS |
 | `compat` | 4243 blocos com TileEntity e 759 entidades. A base de controle em Y 8 foi destruída pelas próprias máquinas e bichos da sonda (1149 perdas lá, 8 no fundo); as 8 do fundo, isoladas em `compatrecheck`, são idênticas nas duas alturas |
