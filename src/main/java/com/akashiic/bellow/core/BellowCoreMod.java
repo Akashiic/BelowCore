@@ -17,6 +17,7 @@ import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
 @IFMLLoadingPlugin.MCVersion("1.7.10")
 @IFMLLoadingPlugin.Name("AkashicBellowCore")
 @IFMLLoadingPlugin.SortingIndex(1100)
+@IFMLLoadingPlugin.TransformerExclusions("com.akashiic.bellow.core.limits.")
 public class BellowCoreMod implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     @Override
@@ -121,7 +122,7 @@ public class BellowCoreMod implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     @Override
     public String[] getASMTransformerClass() {
-        return null;
+        return new String[] { "com.akashiic.bellow.core.limits.HeightLimitTransformer" };
     }
 
     @Override

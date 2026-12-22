@@ -40,7 +40,12 @@ public class BellowLateMixins implements ILateMixinLoader {
         if (loadedMods.contains("BuildCraft|Core")) {
             mixins.add("buildcraft.MixinChunkProperty_Deep");
             mixins.add("buildcraft.MixinDimensionProperty_Deep");
+            // The plain limits of BuildCraft and of the other mods are in height_limits.txt; these need code.
+            mixins.add("buildcraft.MixinPathFindingSearch_Deep");
         }
+        if (loadedMods.contains("BuildCraft|Builders")) mixins.add("buildcraft.MixinTileQuarry_Deep");
+        if (loadedMods.contains("BuildCraft|Factory")) mixins.add("buildcraft.MixinTileMiningWell_Deep");
+        if (loadedMods.contains("BuildCraft|Robotics")) mixins.add("buildcraft.MixinZoneChunk_Deep");
         // DragonAPI turns two Chunk questions into events of its own; their default answers used the 0..256 height map
         Compat.dragonApi = loadedMods.contains("DragonAPI");
         if (Compat.dragonApi) {
@@ -55,7 +60,11 @@ public class BellowLateMixins implements ILateMixinLoader {
         if (loadedMods.contains("ReactorCraft")) mixins.add("reactorcraft.MixinEntityNuclearWaste_Deep");
         if (loadedMods.contains("aether_legacy")) mixins.add("aether.MixinEntityParachute_Deep");
         if (loadedMods.contains("CoroAI")) mixins.add("coroutil.MixinMovingBlock_Deep");
-        if (loadedMods.contains("Mekanism")) mixins.add("mekanism.MixinEntityBalloon_Deep");
+        if (loadedMods.contains("Mekanism")) {
+            mixins.add("mekanism.MixinEntityBalloon_Deep");
+            if (FMLLaunchHandler.side()
+                .isClient()) mixins.add("mekanism.MixinGuiDigitalMinerConfig_Deep");
+        }
         if (loadedMods.contains("xreliquary")) mixins.add("reliquary.MixinEntityKrakenSlime_Deep");
         return mixins;
     }

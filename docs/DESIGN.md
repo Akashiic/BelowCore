@@ -377,6 +377,7 @@ No núcleo ficam só as primitivas de veio (§5).
 | IC2 2.2.828 | Minerador para em Y 0 (5 comparações com 0); Magnetizador para em Y > 0 | mixins tardios: limites trocados pelo piso do mundo |
 | Galacticraft 4.0 | foguetes (`EntitySpaceshipBase`) são destruídos no servidor se `posY < 0` | mixin tardio: só abaixo do piso |
 | BuildCraft 7.1.63 | o cache de propriedades de bloco (`DimensionProperty`/`ChunkProperty`: "soft", minério, madeira…, usado por robôs, builders, fillers) guarda um bit em `x·4096 + y·16 + z` (x e z locais). Abaixo de 0, com x local 0 o índice é negativo: visto em produção em 2026-10-28, quebrar um bloco ali num chunk coberto pelo cache lançou `IndexOutOfBoundsException` em `World.markBlockForUpdate` e o jogador foi desconectado ("Internal server error"). Com x local > 0 não lança, mas lê e grava o bit de outro bloco (a coluna x − 1, 256 acima): respostas erradas em silêncio | mixins tardios: o cache cobre do piso ao topo (com piso 0 o layout é o do BuildCraft) e o preenchimento do cache começa no piso; fora da faixa lê falso e não grava |
+| BuildCraft, IC2 e dezenas de outros: limites próprios | máquinas, padrões, explosões, teleportes e telas com 0, 255 ou 256 escritos no código: a pedreira e o poço do BuildCraft paravam em Y 1 | lista `height_limits.txt` aplicada por `HeightLimitTransformer` (§9.2) |
 | Crucible: colisão | o Spigot reescreve `getCollidingBoundingBoxes` e começa o Y em `max(k - 1, 0)`: nada colidia abaixo de 0 no servidor. Medido sem a correção: um porco cai da plataforma em Y −39 até Y −134 (itens disfarçam, porque são empurrados para fora de blocos) | mixin só no Crucible: teste e limite usam o piso |
 | Crucible: blocos que caem | o CraftBukkit exige `j > 0` para o pouso: areia e cascalho viravam item abaixo de 0 (lido no bytecode do jar de produção) | mixin só no Crucible: `j > piso` |
 | Forge: TEs ao enviar chunks | `func_147486_a(x, 0, z, …, 256, …)` coleta os pacotes de descrição só de Y ≥ 0 (placas, spawners, máquinas profundas ficavam no estado padrão no cliente); o envio rápido do Hodgepodge faz a mesma chamada | no próprio `func_147486_a`: pedido da coluna inteira (0 até o topo) começa no piso; o Crucible já percorre o mapa de TEs do chunk |
@@ -446,6 +447,36 @@ outros agents do pack (`-javaagent:AkashicBellow-WorldEdit-6.1.9-<versão>-agent
 **GriefPreventionPlus com `CreationRequiresWorldGuardBuildPermission: true`** (desligado no pack): o teste de
 sobreposição com o WorldGuard monta uma região de Y 0 ao topo, então não enxerga uma região do WorldGuard que fique
 inteira abaixo de 0. Não afeta a proteção dos claims.
+
+### 9.2 Limites de altura escritos nos mods (`height_limits.txt`)
+
+Muitos mods não perguntam ao mundo onde ele acaba: comparam o Y com 0, 255 ou 256. Um mixin por lugar daria mais de
+duzentos arquivos quase iguais, então a troca é guiada por uma lista. Cada linha diz classe, método, onde o método guarda
+o mundo e quais números mudam (formato em `HeightLimitTable`). O `HeightLimitTransformer`, no coremod, soma a cada
+número listado o piso do mundo, as camadas acima de 255 ou as duas coisas (`HeightLimits`).
+
+* Num mundo sem camadas extras a soma é 0: o código do mod roda como o original.
+* Nada é adivinhado. A varredura de bytecode do pack só apontou candidatos; cada linha foi lida no código descompilado
+  antes de entrar. Ficou de fora o que parecia limite e não era (índice, contador, coordenada de tela).
+* A linha guarda quantos números iguais o método tem. Se a versão do mod for outra e a conta não bater, aquele método fica
+  intocado e o log avisa: `Height limits of … not changed`.
+* `-Dbellow.heightLimits=false` desliga a lista inteira.
+* Roda antes dos mixins, então outros mods ainda podem mexer nos mesmos métodos.
+
+BuildCraft: pedreira, poço de mineração (e a retirada do cano), bomba, comporta, laser, padrões do preenchedor, plantas,
+caminho e zona dos robôs, pincel. Quatro casos pedem código e têm mixin próprio: a paridade negativa no zigue-zague da
+pedreira (`MixinTileQuarry_Deep`), o `miningDepth` de 256, que é o máximo e quer dizer "o mundo todo"
+(`MixinTileMiningWell_Deep`; um valor menor é escolha do dono e vale como está), o sorteio de blocos da zona do robô
+(`MixinZoneChunk_Deep`) e o sinal de menos na tela do Digital Miner (`MixinGuiDigitalMinerConfig_Deep`).
+
+Uma pedreira que já tinha terminado em Y 1 não grava que terminou (`TileQuarry.writeToNBT` não guarda a etapa): quando o
+chunk dela volta a carregar com a versão nova, ela procura blocos de novo e, se tiver energia, continua para baixo.
+
+Ficam com o limite antigo, porque guardam o Y em 8 bits, num array de 256 ou usam −1 como "nenhum": o buscador de
+vedação do Galacticraft (`ThreadFindSeal`), o aspersor do RotaryCraft, o Olho de Flügel do Botania, o pilão do portal do
+AkashicChromatic e o armazenamento espacial do AE2.
+
+Para conferir a lista contra os jars de um pack: `./gradlew test -Pbellow.modsDir=<pasta mods>`.
 
 ## 10. Testes
 
@@ -914,6 +945,27 @@ O terreno gerado pelo pack em Y ≥ 0 já sai com luz errada em
 alguns blocos (mods que geram sem reacender); medido num mundo igual, há mais deles com o BelowCore desligado naquela
 dimensão (1793) do que ligado (764). O teste conta esses blocos, corrige e só então mede.
 
+### 10.10 Limites próprios dos mods (2026-12-22)
+
+Pedido: "o BuildCraft só vai até o 0". A lista (§9.2) tem 241 métodos em 197 classes de 53 jars do pack. Mesma cópia do
+servidor da §10.9, fase `full`, piso −128, sem outro gerador:
+
+| verificação | resultado |
+|---|---|
+| lista contra os jars (`-Pbellow.modsDir`), com o verificador do ASM em cada classe alterada | todas as linhas aplicadas |
+| `HeightLimitProbe`: classes da lista carregadas e verificadas pela JVM no servidor | 185; 11 têm tipos do cliente e só carregam lá |
+| poço de mineração em Y 3 | cano até Y −127 e recolhido por inteiro ao quebrar |
+| pedreira em Y 2: escolha dos blocos | as 129 camadas, 10449 de 10449 blocos, até Y −127, sem saltos dentro da camada |
+| pedreira em Y −6: moldura, braço e escavação | termina em Y −127, estado `DONE` |
+| bomba em Y 2 | puxa de um poço em Y −126 |
+| comporta em Y −12 | enche igual em Y −12 e em Y 100 |
+| robô | caminho de Y 2 a Y −29; zona sorteia de −128 a 318 |
+| padrões "flatten" e "horizon" | começam embaixo da caixa em Y −30 |
+| explosão do IC2 em Y −40 e Y −125 | destrói os blocos |
+
+Os outros métodos da lista foram conferidos no código antes e depois da troca e pelo verificador, não um a um em jogo. A
+tela do Digital Miner é só do cliente e não foi aberta em teste.
+
 ## 11. Riscos abertos (beta)
 
 * Crucible: o servidor de produção foi testado (§10), sem jogadores reais conectados; os plugins foram exercitados
@@ -925,8 +977,8 @@ dimensão (1793) do que ligado (764). O teste conta esses blocos, corrige e só 
   cliente. Recomendado: −64 (padrão) a −128; −512 só com RAM sobrando e poucos jogadores espalhados.
 * Spawn natural: a altura é sorteada uniformemente entre o piso e o topo do chunk, como na 1.18. Em −64 isso é o
   comportamento da 1.18; em −512 as tentativas na superfície ficam ≈ 7× mais raras que na 1.7.10.
-* Mods que iteram `getBlockStorageArray()` não veem as seções profundas (por design): scanners, quarries e
-  minimapas de outros mods param em Y 0 até ganharem suporte via `BellowAPI`. O Distant Horizons do pack usa altura
+* Mods que iteram `getBlockStorageArray()` não veem as seções profundas (por design): scanners e minimapas que leem
+  assim param em Y 0 até ganharem suporte via `BellowAPI`. Os que comparam o Y com um número estão em §9.2. O Distant Horizons do pack usa altura
   fixa 0..256: as LODs não incluem a camada profunda (invisível da superfície de qualquer forma).
 * A sonda testa comportamento de servidor. O visual de máquinas específicas no cliente (TESR) foi validado só pelo
   baú (mesmo caminho de renderização).
