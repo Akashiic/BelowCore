@@ -74,7 +74,10 @@ public class BellowCoreMod implements IFMLLoadingPlugin, IEarlyMixinLoader {
             Compat.crucible ? "common.MixinBlockPistonCanExtend_Crucible" : "common.MixinBlockPistonCanExtend_Forge");
         mixins.add("common.MixinBlockPlants_Deep");
         mixins.add("common.MixinPathFinder_Deep");
+        mixins.add("common.MixinPathNavigate_Deep");
+        mixins.add("common.MixinEntityBat_Deep");
         mixins.add("common.MixinSpawnerAnimals_Deep");
+        if (EnvironmentDetector.isHodgepodgeSpawnerActive()) mixins.add("common.MixinSpawnerAnimals_DeepHodgepodge");
         mixins.add("common.MixinBlockPortalSize_Deep");
         mixins.add(Compat.crucible ? "crucible.MixinTeleporter_DeepCrucible" : "common.MixinTeleporter_Deep");
         mixins.add("common.MixinEntityEnderman_Deep");
@@ -85,6 +88,8 @@ public class BellowCoreMod implements IFMLLoadingPlugin, IEarlyMixinLoader {
         if (FMLLaunchHandler.side()
             .isClient()) {
             mixins.add("client.MixinWorld_DeepClient");
+            mixins.add("client.MixinEntity_DeepClient");
+            mixins.add("client.MixinEntityLivingBase_DeepClient");
             mixins.add("client.MixinChunkCache_DeepClient");
             mixins.add("client.MixinEntityRenderer_DeepFog");
             mixins.add("client.MixinWorldClient_DeepParticles");

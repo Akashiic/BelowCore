@@ -75,6 +75,7 @@ public final class SelfTest {
                 com.akashiic.bellow.selftest.ProvisionalProbe.run((WorldServer) this.world, minY, this::check);
                 com.akashiic.bellow.selftest.StorageProbe.run((WorldServer) this.world, this::check);
                 com.akashiic.bellow.selftest.WaterProbe.run((WorldServer) this.world, minY, this::check);
+                com.akashiic.bellow.selftest.MobProbe.run((WorldServer) this.world, minY, this::check);
                 com.akashiic.bellow.selftest.NetworkCheckProbe.run(this::check);
                 com.akashiic.bellow.selftest.ClaimProbe.run(this::check);
                 if (cpw.mods.fml.common.Loader.isModLoaded("BuildCraft|Core")) {

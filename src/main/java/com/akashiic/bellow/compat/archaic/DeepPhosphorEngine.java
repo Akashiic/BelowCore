@@ -109,8 +109,23 @@ public final class DeepPhosphorEngine extends LightingEngine {
         try {
             this.process(type, q);
         } finally {
+            if (this.updating) this.abandon(type);
             this.lock.unlock();
         }
+    }
+
+    /**
+     * An exception (a block's own light methods run in here) ended the updates half way: without this every later
+     * update would fail as "already processing", on half filled queues.
+     */
+    private void abandon(EnumSkyBlock type) {
+        this.scheduled[type.ordinal()].clear();
+        this.initialDarkenings.clear();
+        for (LongQueue q : this.initialBrightenings) q.clear();
+        for (LongQueue q : this.brightenings) q.clear();
+        for (LongQueue q : this.darkenings) q.clear();
+        this.curChunk = null;
+        this.updating = false;
     }
 
     @SideOnly(Side.CLIENT)

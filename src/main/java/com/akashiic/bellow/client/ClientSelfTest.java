@@ -68,6 +68,7 @@ public final class ClientSelfTest {
             switch (this.state) {
                 case 0:
                     if (mc.currentScreen instanceof GuiMainMenu) {
+                        mc.gameSettings.pauseOnLostFocus = false; // no window manager gives the window focus here
                         FileUtils.deleteDirectory(new File(mc.mcDataDir, "saves/" + SAVE));
                         WorldSettings settings = new WorldSettings(
                             20261027L,
@@ -530,6 +531,13 @@ public final class ClientSelfTest {
             "client blocks match server below Y 0",
             mismatches == 0,
             mismatches + "/" + compared + " mismatches");
+        // a synced position a little inside the floor is raised onto it, and nowhere else
+        net.minecraft.entity.item.EntityItem item = new net.minecraft.entity.item.EntityItem(mc.theWorld);
+        item.setPositionAndRotation2(this.x0 + 0.5, this.y0 + item.yOffset - 0.05, this.z0 + 0.5, 0.0F, 0.0F, 3);
+        this.check(
+            "a synced item stays on the deep floor on the client",
+            Math.abs(item.boundingBox.minY - this.y0) < 0.01,
+            "feet at Y " + item.boundingBox.minY + ", floor " + this.y0);
         int tx = this.x0, ty = this.y0 + 2, tz = this.z0 + 7;
         this.check(
             "wall torch on client",
