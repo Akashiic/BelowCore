@@ -23,11 +23,7 @@ public abstract class MixinTileQuarry_Deep {
      * the remainder is -1, no row matched and the head went back empty after every row.
      */
     @Expression("? % 2")
-    @ModifyExpressionValue(
-        method = "createColumnVisitList",
-        at = @At("MIXINEXTRAS:EXPRESSION"),
-        require = 3,
-        allow = 3)
+    @ModifyExpressionValue(method = "createColumnVisitList", at = @At("MIXINEXTRAS:EXPRESSION"), require = 3, allow = 3)
     private int bellow$parity(int remainder) {
         return Math.abs(remainder);
     }

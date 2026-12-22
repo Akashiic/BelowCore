@@ -160,7 +160,8 @@ public class HeightLimitTransformer implements IClassTransformer {
             AbstractInsnNode before = insn.getPrevious();
             while (before != null && before.getOpcode() < 0) before = before.getPrevious();
             // the second half of a long, float or double comparison
-            if (before != null && before.getOpcode() >= Opcodes.LCMP && before.getOpcode() <= Opcodes.DCMPG) return null;
+            if (before != null && before.getOpcode() >= Opcodes.LCMP && before.getOpcode() <= Opcodes.DCMPG)
+                return null;
             return op <= Opcodes.IFNE ? "e" : "z";
         }
         if (insn instanceof MethodInsnNode) {
@@ -226,8 +227,7 @@ public class HeightLimitTransformer implements IClassTransformer {
             type = desc.substring(1, desc.length() - 1);
             end = path.indexOf('.', close);
         }
-        list.add(
-            new MethodInsnNode(Opcodes.INVOKESTATIC, LIMITS, shift.method, "(Ljava/lang/Object;)I", false));
+        list.add(new MethodInsnNode(Opcodes.INVOKESTATIC, LIMITS, shift.method, "(Ljava/lang/Object;)I", false));
         return list;
     }
 }

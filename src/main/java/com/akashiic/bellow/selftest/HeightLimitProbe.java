@@ -64,8 +64,8 @@ public final class HeightLimitProbe {
         for (int cx = 3119; cx <= 3121; cx++) for (int cz = 3119; cz <= 3121; cz++) world.getChunkProvider()
             .loadChunk(cx, cz);
         int minY = BellowAPI.getMinY(world);
-        for (int dx = -3; dx <= 3; dx++) for (int dy = -3; dy <= 3; dy++)
-            for (int dz = -3; dz <= 3; dz++) if (y + dy > minY) world.setBlock(x + dx, y + dy, z + dz, Blocks.dirt, 0, 2);
+        for (int dx = -3; dx <= 3; dx++) for (int dy = -3; dy <= 3; dy++) for (int dz = -3; dz <= 3; dz++)
+            if (y + dy > minY) world.setBlock(x + dx, y + dy, z + dz, Blocks.dirt, 0, 2);
         String error = null;
         try {
             Class<?> type = Class.forName("ic2.core.ExplosionIC2");
@@ -85,8 +85,8 @@ public final class HeightLimitProbe {
             error = String.valueOf(e.getCause() != null ? e.getCause() : e);
         }
         int gone = 0;
-        for (int dx = -3; dx <= 3; dx++) for (int dy = -3; dy <= 3; dy++) for (int dz = -3; dz <= 3; dz++)
-            if (y + dy > minY && world.isAirBlock(x + dx, y + dy, z + dz)) gone++;
+        for (int dx = -3; dx <= 3; dx++) for (int dy = -3; dy <= 3; dy++)
+            for (int dz = -3; dz <= 3; dz++) if (y + dy > minY && world.isAirBlock(x + dx, y + dy, z + dz)) gone++;
         check.check(
             "IC2 explosion destroys blocks at Y " + y,
             error == null && gone > 20,

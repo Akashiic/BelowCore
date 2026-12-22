@@ -77,8 +77,10 @@ class HeightLimitTransformerTest {
     }
 
     private static Map<String, List<HeightLimitTable.Entry>> table(String... lines) throws IOException {
-        return HeightLimitTable
-            .load(new ByteArrayInputStream(String.join("\n", lines).getBytes(StandardCharsets.UTF_8)));
+        return HeightLimitTable.load(
+            new ByteArrayInputStream(
+                String.join("\n", lines)
+                    .getBytes(StandardCharsets.UTF_8)));
     }
 
     /** The sample class with the lines applied, loaded (and so verified) by the JVM. */

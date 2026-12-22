@@ -20,10 +20,7 @@ public abstract class MixinGuiDigitalMinerConfig_Deep {
     /** "-128" takes four characters; the Y fields took three. The radius field (two) stays. */
     @ModifyArg(
         method = { "initGui", "func_73866_w_" },
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/GuiTextField;func_146203_f(I)V",
-            remap = false),
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiTextField;func_146203_f(I)V", remap = false),
         require = 0)
     private int bellow$roomForMinus(int length) {
         return length == 3 ? 4 : length;

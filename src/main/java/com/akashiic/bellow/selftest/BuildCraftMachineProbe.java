@@ -180,8 +180,14 @@ public final class BuildCraftMachineProbe {
         this.check.check(
             "BuildCraft pump reaches a pool at the floor",
             got != null && got.amount >= 1000 && got.getFluid() == FluidRegistry.LAVA,
-            (got == null ? "nothing" : got.amount + " mB of " + got.getFluid()
-                .getName()) + " after " + ticks + " ticks, pool at Y " + pool);
+            (got == null ? "nothing"
+                : got.amount + " mB of "
+                    + got.getFluid()
+                        .getName())
+                + " after "
+                + ticks
+                + " ticks, pool at Y "
+                + pool);
     }
 
     /** The same room below 0 and at Y 100. */
@@ -204,8 +210,8 @@ public final class BuildCraftMachineProbe {
             gate.updateEntity();
             if (i % 16 != 0) continue;
             sources = 0;
-            for (int bx = x - 1; bx <= x + 1; bx++) for (int bz = z - 1; bz <= z + 1; bz++)
-                for (int by = y - 3; by < y; by++) {
+            for (int bx = x - 1; bx <= x + 1; bx++)
+                for (int bz = z - 1; bz <= z + 1; bz++) for (int by = y - 3; by < y; by++) {
                     // block ticks do not run here: let the lava the gate placed settle, as its first tick would
                     if (this.world.getBlock(bx, by, bz) == Blocks.flowing_lava
                         && this.world.getBlockMetadata(bx, by, bz) == 0) {
@@ -291,7 +297,12 @@ public final class BuildCraftMachineProbe {
                 .getMethod("getPattern", String.class)
                 .invoke(registry, "buildcraft:" + names[i]);
             Object template = pattern.getClass()
-                .getMethod("getTemplate", boxType, World.class, Array.newInstance(parameter, 0).getClass())
+                .getMethod(
+                    "getTemplate",
+                    boxType,
+                    World.class,
+                    Array.newInstance(parameter, 0)
+                        .getClass())
                 .invoke(pattern, box, this.world, Array.newInstance(parameter, 0));
             size[i] = (Integer) field(template, "sizeY");
         }
@@ -339,8 +350,8 @@ public final class BuildCraftMachineProbe {
     }
 
     private void fill(int x0, int y0, int z0, int x1, int y1, int z1, Block block) {
-        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
-            for (int y = y0; y <= y1; y++) this.world.setBlock(x, y, z, block, 0, 2);
+        for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++) for (int y = y0; y <= y1; y++) this.world.setBlock(x, y, z, block, 0, 2);
     }
 
     private static Block block(String owner, String name) throws ReflectiveOperationException {
