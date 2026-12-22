@@ -1,6 +1,6 @@
 # Below Core
 
-Núcleo das camadas negativas do mundo (Y < 0) para **Minecraft 1.7.10** (Forge 10.13.4.1614): armazenamento, motor,
+Núcleo da altura do mundo como na 1.18+ (Y −64..319: camadas negativas e o que passa de Y 255) para **Minecraft 1.7.10** (Forge 10.13.4.1614): armazenamento, motor,
 rede, luz, compatibilidade e a API para geradores. O BelowCore **não gera conteúdo** abaixo de 0: o que a camada
 profunda é (deepslate, piso de bedrock, minérios, cavernas) vem de um gerador registrado na API; no TEOF, do
 **VitaGenesis**.
@@ -9,8 +9,10 @@ Status: **beta** (`0.1.0-beta.7`). Veja os riscos abertos em [docs/DESIGN.md §1
 
 ## O que faz
 
-* Estende o mundo para baixo até um piso fixo por dimensão (padrão **−64**, configurável de −16 a **−512**).
-  O teto continua 256 e nada acima de Y 0 muda de forma.
+* Estende o mundo para baixo até um piso fixo por dimensão (padrão **−64**, configurável de −16 a **−512**) e para
+  cima até **320** (blocos até Y 319), como na 1.18+. O que existe em Y 0..255 não muda de forma.
+* O sol entra num poço aberto até o fundo (15 até o piso), a chuva cai até lá, beacons funcionam, mortos-vivos queimam e
+  um bloco em Y 300 faz sombra embaixo. Construção, portas, árvores, pistões e comandos usam os limites do mundo.
 * Entrega aos geradores cada chunk novo **e** cada chunk salvo antes da instalação (retrogen no carregamento), com as
   seções abaixo de 0 vazias, e depois abre a bedrock antiga (Y 0..4) onde a camada ficou sólida.
 * Dá aos geradores a região 3×3, as primitivas de veio da 1.18 (`OreFeature`, com as variantes deepslate do Et Futurum
@@ -59,8 +61,10 @@ Detalhes em `docs/DESIGN.md` §9.1.
 | opção | padrão | |
 |---|---|---|
 | `general.minY` | −64 | piso (múltiplo de 16). **Travado por mundo** no primeiro uso em `<mundo>/akashicbellow.dat`. Custo medido: +46% de RAM por chunk em −64, 5× em −512 |
-| `general.dimensions` | `0` | dimensões com camada profunda |
+| `general.maxY` | 320 | teto (320 = blocos até Y 319; 256 = o da 1.7.10). O mundo guarda o maior valor com que foi aberto: subir vale para mundos existentes, baixar não. Só ocupa memória onde há blocos acima de Y 255 |
+| `general.dimensions` | `0` | dimensões com camada profunda e teto alto |
 | `general.spawnMobsInDeep` | true | spawn natural também abaixo de 0 |
+| `general.highClouds` | true | nuvens em Y 192 (1.18+) em vez de 128; só cliente |
 | `worldgen.enabled` | true | rodar as etapas de geração (os geradores, a luz) |
 | `worldgen.retrogen` | true | entregar aos geradores os chunks salvos antes de terem camada |
 | `worldgen.replaceLegacyBedrock` / `legacyBedrockMaxY` | true / 4 | trocar a bedrock antiga (Y 0..4) por deepslate do EFR (ou pedra), onde a camada ficou sólida em Y −1 |
@@ -82,7 +86,9 @@ versões anteriores não são mais lidas.
 
 Comandos (op): `/bellow info`, `/bellow stats [raio]`, `/bellow selftest`.
 
-Desinstalar: o mundo continua abrindo, mas tudo abaixo de Y 0 é perdido.
+Desinstalar: o mundo continua abrindo, mas tudo abaixo de Y 0 e acima de Y 255 é perdido. Voltar para uma versão
+anterior do BelowCore: os chunks com blocos acima de Y 255 têm um formato que ela não lê; ela pede confirmação ao abrir
+o mundo e guarda esses dados sem carregar.
 
 ## Downloads (GitHub Actions)
 
@@ -117,9 +123,9 @@ os screenshots em `run/client/screenshots/`.
 
 ## API
 
-`com.akashiic.bellow.api.BellowAPI` (versão da API 7, em `BellowAPI.apiVersion()`):
+`com.akashiic.bellow.api.BellowAPI` (versão da API 8, em `BellowAPI.apiVersion()`):
 
-* Leitura: `getMinY(world)`, `hasDeepLayers(world)`, `getDeepSection(chunk, sectionY)`, para mods que iteram seções
+* Leitura: `getMinY(world)`, `getMaxY(world)` (API 8), `isExtended(world)` (API 8), `hasDeepLayers(world)`, `getDeepSection(chunk, sectionY)`, para mods que iteram seções
   diretamente e querem enxergar o subsolo. `IDeepChunk`/`IDeepWorld` são somente leitura.
 * **Geradores profundos** (cavernas, aquíferos, estruturas): `registerGenerator(id, IDeepGenerator[, prioridade])`
   até o postInit; ordem por prioridade e depois id, gravada por dimensão em `akashicbellow.dat` (aviso quando muda).
