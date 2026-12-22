@@ -52,7 +52,7 @@ O mod é obrigatório **no servidor e no cliente**.
   `//regen` apaga o que o chunk tem abaixo de 0. Use o agent do mesmo build do mod.
 * **GriefPreventionPlus**: `GriefPrevention.Claims.MaximumDepth` igual ao piso do mundo (−64, ou −128 no TEOF) em `GriefPreventionData/config.yml`;
   com 0 os claims não protegem nada abaixo de Y 0.
-* **WorldGuard**: regiões antigas que vão de 0 ao topo não cobrem a camada nova. `tools/wgdeep.py <servidor>` lista
+* **WorldGuard**: regiões antigas que vão de 0 a 255 não cobrem as camadas novas, nem embaixo nem em cima. `tools/wgdeep.py <servidor>` lista
   essas regiões (só leitura) com os comandos para estendê-las (`//pos1`, `//pos2`, `/rg redefine`).
 
 Detalhes em `docs/DESIGN.md` §9.1.
@@ -110,7 +110,7 @@ tools/clienttest.sh -Pbellow.compatRun=true -Pbellow.angelica=true   # cliente c
 tools/crucibletest.sh <cópia do servidor> [fase]   # Crucible real; apaga world/, só roda numa cópia com .bellow-test-copy
 ./gradlew -p agent build             # agent do WorldEdit em agent/build/libs
 ./gradlew -p agent test -Pbellow.weJar=<worldedit-bukkit-6.1.9.jar> -Pbellow.serverJar=<server.jar do Crucible>
-tools/wgdeep.py <servidor> [--world world] [--floor -64]   # regiões do WorldGuard que param em Y 0 (só leitura)
+tools/wgdeep.py <servidor> [--world world] [--floor -64] [--ceiling 320]   # regiões do WorldGuard que param em Y 0 ou 255 (só leitura)
 ```
 
 Num servidor com os mods do pack (jar reobfuscado em `mods/`), adicione
