@@ -41,4 +41,14 @@ public abstract class MixinChunkCache_Deep {
     private boolean bellow$getMeta(boolean original, @Local(argsOnly = true, ordinal = 1) int y) {
         return y < BellowAPI.getMinY(this.worldObj);
     }
+
+    @Expression("256")
+    @ModifyExpressionValue(
+        method = { "getBlock(III)Lnet/minecraft/block/Block;", "getBlockMetadata(III)I" },
+        at = @At("MIXINEXTRAS:EXPRESSION"),
+        require = 2,
+        allow = 2)
+    private int bellow$ceiling(int height) {
+        return BellowAPI.getMaxY(this.worldObj);
+    }
 }

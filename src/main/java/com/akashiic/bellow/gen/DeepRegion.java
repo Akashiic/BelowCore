@@ -16,6 +16,7 @@ import com.akashiic.bellow.api.IDeepRegion;
 import com.akashiic.bellow.gen.ore.OreFeature;
 import com.akashiic.bellow.storage.DeepDataManager;
 import com.akashiic.bellow.storage.IDeepChunkInternal;
+import com.akashiic.bellow.world.SkyHeights;
 
 /**
  * 3x3 chunks around the chunk being decorated, handed to the deep generators ({@link IDeepRegion}). Writes go straight
@@ -31,7 +32,7 @@ final class DeepRegion implements OreFeature.World, IDeepRegion {
     private final int originChunkX;
     private final int originChunkZ;
     private final int minY;
-    private final int[] touchedSlots = new int[9];
+    private final long[] touchedSlots = new long[9];
     /** False for a chunk whose deep data is of a newer format: read-only, a write would be dropped on save. */
     private final boolean[] writable = new boolean[9];
     /** Generation state of each chunk when the decoration started (the centre: terrain). */
@@ -89,7 +90,7 @@ final class DeepRegion implements OreFeature.World, IDeepRegion {
         return i < 0 ? -1 : this.states[i];
     }
 
-    int touchedSlots(int index) {
+    long touchedSlots(int index) {
         return this.touchedSlots[index];
     }
 
@@ -139,7 +140,8 @@ final class DeepRegion implements OreFeature.World, IDeepRegion {
 
     private void touched(int x, int y, int z) {
         int index = ((z >> 4) - this.originChunkZ + 1) * 3 + (x >> 4) - this.originChunkX + 1;
-        this.touchedSlots[index] |= DeepConstants.slotBit(y >> 4);
+        this.touchedSlots[index] |= DeepConstants.outerBit(y >> 4);
+        SkyHeights.wroteOutside(this.chunks[index], x & 15, y, z & 15);
     }
 
     // ------------------------------------------------------------------ IDeepRegion (deep generators)
@@ -195,6 +197,7 @@ final class DeepRegion implements OreFeature.World, IDeepRegion {
             ebs = ((IDeepChunkInternal) c).bellow$getDeepSections()[slot] = new ExtendedBlockStorage(
                 y >> 4 << 4,
                 !this.world.provider.hasNoSky);
+            if (SkyHeights.reachesOutside(c)) ((IDeepChunkInternal) c).bellow$setSkyPending(true);
         }
         int lx = x & 15, ly = y & 15, lz = z & 15;
         Block old = ebs.getBlockByExtId(lx, ly, lz);

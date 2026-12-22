@@ -18,6 +18,7 @@ import com.akashiic.bellow.api.DeepConstants;
 import com.akashiic.bellow.api.IDeepChunk;
 import com.akashiic.bellow.storage.GeneratorRecords;
 import com.akashiic.bellow.storage.IDeepChunkInternal;
+import com.akashiic.bellow.world.SkyHeights;
 
 /**
  * The stages that run after the world tick, outside any chunk load (where a World write can be captured as a block
@@ -26,6 +27,8 @@ import com.akashiic.bellow.storage.IDeepChunkInternal;
  * <li>the deep sections changed by decorations, sent once per chunk and tick to the players that already have
  * them;</li>
  * <li>{@code onDecorated} of the generators that decorated a chunk;</li>
+ * <li>sun light outside Y 0..255 that is due (see {@link SkyHeights#spread}), with the same neighbourhood rule for
+ * decorated chunks;</li>
  * <li>the light stage ({@link DeepLight}) of chunks decorated with generators present, once the 5x5 around them is
  * loaded and decorated, then {@code onLit}.</li>
  * </ol>
@@ -42,17 +45,18 @@ public final class DeepStages {
     /** Sections to send again, per chunk. */
     interface Resend {
 
-        void add(Chunk chunk, int slotMask);
+        /** @param slotMask {@link DeepConstants#outerBit} of each section */
+        void add(Chunk chunk, long slotMask);
     }
 
     private static final class Queue implements Resend {
 
         /** Chunk keys to look at (with the 5x5 around them), in order. */
         final LinkedHashSet<Long> chunks = new LinkedHashSet<>();
-        final Map<Chunk, Integer> resend = new IdentityHashMap<>();
+        final Map<Chunk, Long> resend = new IdentityHashMap<>();
 
         @Override
-        public void add(Chunk chunk, int slotMask) {
+        public void add(Chunk chunk, long slotMask) {
             this.resend.merge(chunk, slotMask, (a, b) -> a | b);
         }
     }
@@ -70,7 +74,7 @@ public final class DeepStages {
     }
 
     /** Sections a decoration changed; sent after the world tick (merged with other changes of that tick). */
-    static synchronized void resend(WorldServer world, Chunk chunk, int slotMask) {
+    static synchronized void resend(WorldServer world, Chunk chunk, long slotMask) {
         if (slotMask != 0) queueOf(world).add(chunk, slotMask);
     }
 
@@ -104,7 +108,7 @@ public final class DeepStages {
         flush(world, q);
         if (q.chunks.isEmpty()) return false;
         int minY = BellowAPI.getMinY(world);
-        if (minY >= 0) {
+        if (!BellowAPI.isExtended(world)) {
             q.chunks.clear();
             return false;
         }
@@ -118,7 +122,10 @@ public final class DeepStages {
             }
             int cx = (int) (key >> 32), cz = (int) key;
             for (int dz = -2; dz <= 2; dz++) {
-                for (int dx = -2; dx <= 2; dx++) advance(world, q, cx + dx, cz + dz, minY);
+                for (int dx = -2; dx <= 2; dx++) {
+                    if (minY < 0) advance(world, q, cx + dx, cz + dz, minY);
+                    sky(world, q, cx + dx, cz + dz);
+                }
             }
         } while (!q.chunks.isEmpty() && System.nanoTime() < end);
         flush(world, q);
@@ -126,14 +133,14 @@ public final class DeepStages {
     }
 
     private static void flush(WorldServer world, Queue q) {
-        Map<Chunk, Integer> pending;
+        Map<Chunk, Long> pending;
         synchronized (DeepStages.class) {
             if (q.resend.isEmpty()) return;
             pending = new IdentityHashMap<>(q.resend);
             q.resend.clear();
         }
-        for (Map.Entry<Chunk, Integer> e : pending.entrySet())
-            BellowAPI.resendDeepSections(world, e.getKey(), e.getValue());
+        for (Map.Entry<Chunk, Long> e : pending.entrySet())
+            BellowAPI.resendOuterSections(world, e.getKey(), e.getValue());
     }
 
     private static Chunk loaded(WorldServer world, int cx, int cz) {
@@ -143,6 +150,58 @@ public final class DeepStages {
 
     private static boolean decorated(Chunk c) {
         return c != null && ((IDeepChunk) c).bellow$getGenState() >= DeepConstants.GEN_DECORATED;
+    }
+
+    /** Whether a loaded chunk of the 5x5 around has sun light due. */
+    static boolean skyDueAround(WorldServer world, Chunk chunk) {
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            Chunk n = dx == 0 && dz == 0 ? chunk : loaded(world, chunk.xPosition + dx, chunk.zPosition + dz);
+            if (n != null && ((IDeepChunkInternal) n).bellow$isSkyPending()) return true;
+        }
+        return false;
+    }
+
+    private static void sky(WorldServer world, Queue q, int cx, int cz) {
+        Chunk c = loaded(world, cx, cz);
+        if (c == null || !((IDeepChunkInternal) c).bellow$isSkyPending()) return;
+        // blocks of a decoration still to come may cover a column or open one
+        int radius = decorated(c) ? 2 : 1;
+        for (int dz = -radius; dz <= radius; dz++) for (int dx = -radius; dx <= radius; dx++) {
+            Chunk n = loaded(world, cx + dx, cz + dz);
+            if (n == null || ((IDeepChunk) n).bellow$getGenState() == DeepConstants.GEN_TERRAIN) return;
+        }
+        try {
+            long touched = SkyHeights.spread(world, c);
+            for (int dz = -1; touched != 0 && dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                Chunk n = loaded(world, cx + dx, cz + dz);
+                n.setChunkModified();
+                q.add(n, touched);
+            }
+        } catch (Throwable e) {
+            failed(e, "Sun light outside Y 0..255", world, cx, cz);
+            return;
+        }
+        ((IDeepChunkInternal) c).bellow$setSkyPending(false);
+        c.setChunkModified();
+    }
+
+    /**
+     * A block of another mod failing in its light methods: the chunk stays due and is tried again when it is queued
+     * again (a later load around it); the server goes on.
+     */
+    private static void failed(Throwable e, String what, WorldServer world, int cx, int cz) {
+        DeepGenerators.rethrowFatal(e);
+        int n = ++lightErrors;
+        if (n <= TRACED_ERRORS || Integer.bitCount(n) == 1) {
+            AkashicBellow.LOG.error(
+                "{} failed for chunk [{}, {}] in dimension {} (error {})",
+                what,
+                cx,
+                cz,
+                world.provider.dimensionId,
+                n,
+                e);
+        }
     }
 
     private static void advance(WorldServer world, Queue q, int cx, int cz, int minY) {
@@ -168,19 +227,7 @@ public final class DeepStages {
             try {
                 DeepLight.light(world, core, minY, q);
             } catch (Throwable e) {
-                DeepGenerators.rethrowFatal(e);
-                // a block of another mod failing in getLightValue: the chunk stays due and is tried again when it is
-                // queued again (a later load around it); the server goes on
-                int n = ++lightErrors;
-                if (n <= TRACED_ERRORS || Integer.bitCount(n) == 1) {
-                    AkashicBellow.LOG.error(
-                        "Deep light stage failed for chunk [{}, {}] in dimension {} (error {})",
-                        cx,
-                        cz,
-                        world.provider.dimensionId,
-                        n,
-                        e);
-                }
+                failed(e, "Deep light stage", world, cx, cz);
                 return;
             }
             state.bellow$setLightPending(false);
@@ -190,17 +237,7 @@ public final class DeepStages {
             try {
                 relightLegacyBand(world, c);
             } catch (Throwable e) {
-                DeepGenerators.rethrowFatal(e);
-                int n = ++lightErrors;
-                if (n <= TRACED_ERRORS || Integer.bitCount(n) == 1) {
-                    AkashicBellow.LOG.error(
-                        "Light of the replaced legacy bedrock failed for chunk [{}, {}] in dimension {} (error {})",
-                        cx,
-                        cz,
-                        world.provider.dimensionId,
-                        n,
-                        e);
-                }
+                failed(e, "Light of the replaced legacy bedrock", world, cx, cz);
                 return;
             }
             state.bellow$setLegacyRelight(false);
@@ -237,10 +274,10 @@ public final class DeepStages {
     }
 
     /** Self test only: the sections of a chunk waiting to be sent after the tick (0 for none). */
-    public static synchronized int pendingResend(World world, Chunk chunk) {
+    public static synchronized long pendingResend(World world, Chunk chunk) {
         Queue q = QUEUES.get(world);
-        Integer mask = q == null ? null : q.resend.get(chunk);
-        return mask == null ? 0 : mask;
+        Long mask = q == null ? null : q.resend.get(chunk);
+        return mask == null ? 0L : mask;
     }
 
     /** Self test only: chunks queued for the stages. */

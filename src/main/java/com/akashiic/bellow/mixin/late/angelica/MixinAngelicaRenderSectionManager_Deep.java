@@ -12,11 +12,16 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.akashiic.bellow.api.BellowAPI;
+import com.akashiic.bellow.compat.angelica.AngelicaFloor;
+import com.llamalad7.mixinextras.expression.Definition;
+import com.llamalad7.mixinextras.expression.Expression;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 
 /**
- * Celeritas allocates render sections for {@code [minSection, maxSection)} of every column. Start at the floor, and
- * report deep sections as empty or not from the deep storage (vanilla code would read {@code storageArrays}).
+ * Celeritas allocates render sections for {@code [minSection, maxSection)} of every column. Use the bounds of
+ * the world, and report outer sections as empty or not from their storage (vanilla code would read
+ * {@code storageArrays}).
  */
 @Pseudo
 @Mixin(targets = "com.gtnewhorizons.angelica.rendering.celeritas.AngelicaRenderSectionManager", remap = false)
@@ -35,16 +40,45 @@ public abstract class MixinAngelicaRenderSectionManager_Deep {
         return floor < 0 ? Math.min(minSection, floor >> 4) : minSection;
     }
 
+    @ModifyArg(
+        method = "create",
+        at = @At(
+            value = "INVOKE",
+            target = "Lcom/gtnewhorizons/angelica/rendering/celeritas/AngelicaRenderSectionManager;<init>"),
+        index = 5,
+        require = 1,
+        allow = 1)
+    private static int bellow$maxSection(int maxSection, @Local(argsOnly = true) WorldClient world) {
+        return Math.max(maxSection, BellowAPI.getMaxY(world) >> 4);
+    }
+
+    // flushBiomeRebuilds: for (int cy = 0; cy < world.getHeight() >> 4; cy++)
+    @ModifyExpressionValue(
+        method = "flushBiomeRebuilds",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/WorldClient;getHeight()I", remap = true),
+        require = 1,
+        allow = 1)
+    private int bellow$biomesToCeiling(int height) {
+        return Math.max(height, AngelicaFloor.ceiling());
+    }
+
+    @Definition(id = "cy", local = @Local(type = int.class, ordinal = 3))
+    @Expression("cy = @(0)")
+    @ModifyExpressionValue(method = "flushBiomeRebuilds", at = @At("MIXINEXTRAS:EXPRESSION"), require = 1, allow = 1)
+    private int bellow$biomesFromFloor(int zero) {
+        return Math.min(zero, AngelicaFloor.current() >> 4);
+    }
+
     @Inject(method = "isSectionVisuallyEmpty(III)Z", at = @At("HEAD"), cancellable = true, require = 1)
     private void bellow$deepEmpty(int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
-        if (y >= 0) return;
+        if ((y & ~15) == 0) return;
         WorldClient world = net.minecraft.client.Minecraft.getMinecraft().theWorld;
-        if (world == null || y << 4 < BellowAPI.getMinY(world)) {
+        if (world == null) {
             cir.setReturnValue(true);
             return;
         }
         Chunk chunk = world.getChunkFromChunkCoords(x, z);
-        ExtendedBlockStorage ebs = chunk.isEmpty() ? null : BellowAPI.getDeepSection(chunk, y);
+        ExtendedBlockStorage ebs = chunk.isEmpty() ? null : BellowAPI.getOuterSection(chunk, y);
         cir.setReturnValue(ebs == null || ebs.isEmpty());
     }
 }

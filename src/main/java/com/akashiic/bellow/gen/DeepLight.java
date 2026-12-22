@@ -45,7 +45,7 @@ final class DeepLight {
     private final int minY;
     /** Sections of the 3x3, null where a chunk has none (or is read-only: deep data of a newer format). */
     private final ExtendedBlockStorage[][] sections;
-    private final int[] touched = new int[9];
+    private final long[] touched = new long[9];
 
     private DeepLight(WorldServer world, Chunk[] chunks, int cx, int cz, int minY) {
         this.world = world;
@@ -143,7 +143,7 @@ final class DeepLight {
     private boolean raise(ExtendedBlockStorage ebs, int lx, int y, int lz, int value) {
         if (ebs.getExtBlocklightValue(lx & 15, y & 15, lz & 15) >= value) return false;
         ebs.setExtBlocklightValue(lx & 15, y & 15, lz & 15, value);
-        this.touched[(lz >> 4) * 3 + (lx >> 4)] |= DeepConstants.slotBit(y >> 4);
+        this.touched[(lz >> 4) * 3 + (lx >> 4)] |= DeepConstants.outerBit(y >> 4);
         return true;
     }
 

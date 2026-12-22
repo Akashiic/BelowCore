@@ -14,4 +14,10 @@ public final class AngelicaFloor {
         World world = Minecraft.getMinecraft().theWorld;
         return world == null ? 0 : BellowAPI.getMinY(world);
     }
+
+    /** First Y above the world (256 without one). */
+    public static int ceiling() {
+        World world = Minecraft.getMinecraft().theWorld;
+        return world == null ? 256 : BellowAPI.getMaxY(world);
+    }
 }

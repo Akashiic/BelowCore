@@ -47,4 +47,27 @@ public abstract class MixinChunkCache_DeepClient {
     private int bellow$clamp(int zero) {
         return BellowAPI.getMinY(this.worldObj);
     }
+
+    // y >= 256 and y < 256
+    @Expression("256")
+    @ModifyExpressionValue(
+        method = { "getSkyBlockTypeBrightness(Lnet/minecraft/world/EnumSkyBlock;III)I",
+            "getSpecialBlockBrightness(Lnet/minecraft/world/EnumSkyBlock;III)I" },
+        at = @At("MIXINEXTRAS:EXPRESSION"),
+        require = 4,
+        allow = 4)
+    private int bellow$ceiling(int height) {
+        return BellowAPI.getMaxY(this.worldObj);
+    }
+
+    @Expression("255")
+    @ModifyExpressionValue(
+        method = { "getSkyBlockTypeBrightness(Lnet/minecraft/world/EnumSkyBlock;III)I",
+            "getSpecialBlockBrightness(Lnet/minecraft/world/EnumSkyBlock;III)I" },
+        at = @At("MIXINEXTRAS:EXPRESSION"),
+        require = 2,
+        allow = 2)
+    private int bellow$clampTop(int top) {
+        return BellowAPI.getMaxY(this.worldObj) - 1;
+    }
 }

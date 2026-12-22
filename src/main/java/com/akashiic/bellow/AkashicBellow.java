@@ -206,7 +206,7 @@ public class AkashicBellow {
             || mp.playerNetServerHandler.netManager == null
             || mp.playerNetServerHandler.netManager.channel() == null) return;
         network.sendTo(
-            new DimensionInfoMessage(world.provider.dimensionId, BellowAPI.getMinY(world)),
+            new DimensionInfoMessage(world.provider.dimensionId, BellowAPI.getMinY(world), BellowAPI.getMaxY(world)),
             (EntityPlayerMP) player);
     }
 }

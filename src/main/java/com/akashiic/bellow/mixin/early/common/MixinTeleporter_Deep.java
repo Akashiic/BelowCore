@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Slice;
 
 import com.akashiic.bellow.api.BellowAPI;
+import com.akashiic.bellow.world.Ceiling;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 /**
  * Forge. Portal search and placement scan {@code for (y = getActualHeight() - 1; y >= 0; --y)}: portals below Y 0
@@ -56,5 +58,15 @@ public abstract class MixinTeleporter_Deep {
         allow = 1)
     private int bellow$placeToFloorRelaxed(int zero) {
         return BellowAPI.getMinY(this.worldServerInstance);
+    }
+
+    // the top of the scans, and the highest place of a portal forced into the terrain
+    @ModifyExpressionValue(
+        method = { "placeInExistingPortal(Lnet/minecraft/entity/Entity;DDDF)Z",
+            "makePortal(Lnet/minecraft/entity/Entity;)Z" },
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldServer;getActualHeight()I", remap = true),
+        require = 1)
+    private int bellow$fromCeiling(int height) {
+        return Ceiling.raise(this.worldServerInstance, height);
     }
 }

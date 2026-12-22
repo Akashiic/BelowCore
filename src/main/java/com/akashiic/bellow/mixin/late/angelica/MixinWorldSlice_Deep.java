@@ -18,9 +18,9 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 
 /**
- * {@code WorldSlice.prepare} reads {@code chunk.getBlockStorageArray()[origin.y]} to skip empty sections. For a deep
- * origin the array is replaced by a one-element array holding the deep section and the index by 0. The light helpers
- * of the slice start their valid range at the floor.
+ * {@code WorldSlice.prepare} reads {@code chunk.getBlockStorageArray()[origin.y]} to skip empty sections. For an
+ * origin outside that array it is replaced by a one-element array holding the outer section and the index by 0. The
+ * light helpers of the slice use the bounds of the world.
  */
 @Pseudo
 @Mixin(targets = "com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice", remap = false)
@@ -35,10 +35,8 @@ public abstract class MixinWorldSlice_Deep {
     @ModifyExpressionValue(method = "prepare", at = @At("MIXINEXTRAS:EXPRESSION"), require = 1, allow = 1)
     private static ExtendedBlockStorage[] bellow$deepArray(ExtendedBlockStorage[] array,
         @Local(argsOnly = true) World world, @Local(argsOnly = true) ChunkSectionPos origin, @Local Chunk chunk) {
-        if (origin.y >= 0) return array;
-        ExtendedBlockStorage deep = origin.y << 4 < BellowAPI.getMinY(world) ? null
-            : BellowAPI.getDeepSection(chunk, origin.y);
-        return new ExtendedBlockStorage[] { deep };
+        return (origin.y & ~15) == 0 ? array
+            : new ExtendedBlockStorage[] { BellowAPI.getOuterSection(chunk, origin.y) };
     }
 
     @Definition(
@@ -49,7 +47,7 @@ public abstract class MixinWorldSlice_Deep {
     @Expression("?.getBlockStorageArray()[@(?.y)]")
     @ModifyExpressionValue(method = "prepare", at = @At("MIXINEXTRAS:EXPRESSION"), require = 1, allow = 1)
     private static int bellow$deepIndex(int index) {
-        return index < 0 ? 0 : index;
+        return (index & ~15) == 0 ? index : 0;
     }
 
     // int minHeight = cubic ? CubicChunksAPI.getMinHeight(world) : 0; (first int local after the parameters)
@@ -71,5 +69,16 @@ public abstract class MixinWorldSlice_Deep {
         allow = 1)
     private int bellow$skyFloor(int minHeight) {
         return Math.min(minHeight, AngelicaFloor.current());
+    }
+
+    // int maxHeight = cubic ? CubicChunksAPI.getMaxHeight(world) : 256;
+    @Expression("256")
+    @ModifyExpressionValue(
+        method = { "getLightBrightnessForSkyBlocks", "func_72802_i", "getRawSkyLight" },
+        at = @At("MIXINEXTRAS:EXPRESSION"),
+        require = 2,
+        allow = 2)
+    private int bellow$ceiling(int height) {
+        return AngelicaFloor.ceiling();
     }
 }

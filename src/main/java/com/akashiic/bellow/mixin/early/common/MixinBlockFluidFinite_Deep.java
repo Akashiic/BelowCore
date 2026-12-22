@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 import com.akashiic.bellow.api.BellowAPI;
+import com.akashiic.bellow.world.Ceiling;
 import com.llamalad7.mixinextras.expression.Definition;
 import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
@@ -26,5 +27,14 @@ public abstract class MixinBlockFluidFinite_Deep {
     private boolean bellow$outsideFloor(boolean original, @Local(argsOnly = true) World world,
         @Local(type = int.class, ordinal = 4) int otherY) {
         return otherY < BellowAPI.getMinY(world);
+    }
+
+    @ModifyExpressionValue(
+        method = "tryToFlowVerticallyInto(Lnet/minecraft/world/World;IIII)I",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;getHeight()I", remap = true),
+        require = 1,
+        allow = 1)
+    private int bellow$ceiling(int height, @Local(argsOnly = true) World world) {
+        return Ceiling.raise(world, height);
     }
 }

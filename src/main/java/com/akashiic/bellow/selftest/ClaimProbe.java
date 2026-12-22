@@ -134,7 +134,7 @@ public final class ClaimProbe implements IDeepGenerator {
     public static void run(BukkitProbe.Check check) {
         WorldServer end = MinecraftServer.getServer()
             .worldServerForDimension(DIM);
-        check.check("API version", BellowAPI.apiVersion() == 7, "apiVersion " + BellowAPI.apiVersion());
+        check.check("API version", BellowAPI.apiVersion() == 8, "apiVersion " + BellowAPI.apiVersion());
         check.check(
             "dimension claims: conflicting and invalid claims refused, the same claim twice allowed",
             registrationOk,

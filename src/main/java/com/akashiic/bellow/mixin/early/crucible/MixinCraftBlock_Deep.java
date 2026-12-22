@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
 /**
  * CraftBlock reads type, data and light through the chunk with {@code this.y & 0xFF}; see
- * {@link MixinCraftWorld_Deep}. The chunk handle resolves negative Y through the deep sections.
+ * {@link MixinCraftWorld_Deep}. The chunk handle resolves the others through the outer sections.
  */
 @Pseudo
 @Mixin(targets = "org.bukkit.craftbukkit.v1_7_R4.block.CraftBlock", remap = false)
@@ -24,7 +24,7 @@ public abstract class MixinCraftBlock_Deep {
         constant = @Constant(intValue = 255),
         require = 4,
         allow = 4)
-    private int bellow$keepNegativeY(int mask) {
-        return this.y < 0 ? -1 : mask;
+    private int bellow$keepOuterY(int mask) {
+        return (this.y & ~255) != 0 ? -1 : mask;
     }
 }

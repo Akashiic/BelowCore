@@ -12,7 +12,10 @@ import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 
-/** {@code (j < 1 || j > 256)} drops a falling block that left the world; j is the second int local (floor(posY)). */
+/**
+ * {@code (j < 1 || j > 256)} drops a falling block that left the world (Crucible also tests {@code j < 256}); j is the
+ * second int local (floor(posY)).
+ */
 @Mixin(value = EntityFallingBlock.class, priority = 1100)
 public abstract class MixinEntityFallingBlock_Deep {
 
@@ -21,5 +24,11 @@ public abstract class MixinEntityFallingBlock_Deep {
     @ModifyExpressionValue(method = "onUpdate()V", at = @At("MIXINEXTRAS:EXPRESSION"), require = 1, allow = 1)
     private boolean bellow$belowWorld(boolean original, @Local(type = int.class, ordinal = 1) int j) {
         return j < BellowAPI.getMinY(((Entity) (Object) this).worldObj) + 1;
+    }
+
+    @Expression("256")
+    @ModifyExpressionValue(method = "onUpdate()V", at = @At("MIXINEXTRAS:EXPRESSION"), require = 1)
+    private int bellow$aboveWorld(int height) {
+        return BellowAPI.getMaxY(((Entity) (Object) this).worldObj);
     }
 }

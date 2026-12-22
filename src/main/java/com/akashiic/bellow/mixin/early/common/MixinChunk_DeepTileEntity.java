@@ -18,9 +18,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.akashiic.bellow.api.BellowAPI;
 
 /**
- * Tile entities below Y 0. Hodgepodge validates in-chunk coordinates at the head of this method and throws for
- * {@code y < 0} unless CubicChunks is installed. HEAD callbacks run in application order, so this mixin uses a lower
- * priority than Hodgepodge (applied first, runs first). It runs the vanilla body for deep coordinates inside the floor
+ * Tile entities below Y 0 or above Y 255. Hodgepodge validates in-chunk coordinates at the head of this method and
+ * throws for
+ * such a Y unless CubicChunks is installed. HEAD callbacks run in application order, so this mixin uses a lower
+ * priority than Hodgepodge (applied first, runs first). It runs the vanilla body for those coordinates inside the world
  * and returns; every other case falls through unchanged.
  */
 @Mixin(value = Chunk.class, priority = 900)
@@ -52,7 +53,8 @@ public abstract class MixinChunk_DeepTileEntity {
         cancellable = true,
         require = 1)
     private void bellow$deepTileEntity(int x, int y, int z, TileEntity te, CallbackInfo ci) {
-        if (y >= 0 || y < BellowAPI.getMinY(this.worldObj) || (x & ~15) != 0 || (z & ~15) != 0) return;
+        if (y >= 0 && y < 256 || (x & ~15) != 0 || (z & ~15) != 0) return;
+        if (y < BellowAPI.getMinY(this.worldObj) || y >= BellowAPI.getMaxY(this.worldObj)) return;
         ci.cancel();
         ChunkPosition pos = new ChunkPosition(x, y, z);
         te.setWorldObj(this.worldObj);

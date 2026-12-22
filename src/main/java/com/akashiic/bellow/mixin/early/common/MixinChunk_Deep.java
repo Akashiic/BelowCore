@@ -24,14 +24,18 @@ import com.akashiic.bellow.api.IDeepWorld;
 import com.akashiic.bellow.storage.DeepDataManager;
 import com.akashiic.bellow.storage.IDeepChunkInternal;
 import com.akashiic.bellow.storage.IDormantData;
+import com.akashiic.bellow.world.SkyHeights;
 
 /**
- * Routes {@code storageArrays[y >> 4]} to the deep sections when the index is negative.
+ * Routes {@code storageArrays[y >> 4]} to the outer sections when the index is negative or 16 and more.
  * <p>
  * The block/metadata/light reads only redirect array element accesses (no {@code CallbackInfo} allocation on those
- * hot paths); writes and light updates get a HEAD callback that creates the deep section first. The surrounding
- * vanilla logic keeps working unchanged because {@code y & 15} already yields the correct local Y for negative Y and
- * the heightmap of a column is never below 0, so deep writes never touch skylight bookkeeping.
+ * hot paths); writes and light updates get a HEAD callback that creates the outer section first. The surrounding
+ * vanilla logic keeps working unchanged because {@code y & 15} already yields the correct local Y for negative Y.
+ * <p>
+ * The height of a column (the first Y that sees the sky) runs from the floor to the ceiling of the world. It is kept
+ * apart from the public {@code heightMap}, which stays within 0..256 because vanilla and other mods index sections with
+ * it; every vanilla method that decides something with it asks {@link SkyHeights} here.
  */
 @Mixin(value = Chunk.class, priority = 1100)
 public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal, IDormantData {
@@ -56,6 +60,15 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
 
     @Unique
     private boolean bellow$legacyRelight;
+
+    @Unique
+    private boolean bellow$skyChecked;
+
+    @Unique
+    private boolean bellow$skyPending;
+
+    @Unique
+    private int[] bellow$heights;
 
     @Unique
     private NBTTagCompound bellow$generators;
@@ -90,7 +103,7 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
     public ExtendedBlockStorage[] bellow$getDeepSections() {
         ExtendedBlockStorage[] deep = this.bellow$deep;
         if (deep == null) {
-            deep = this.bellow$deep = new ExtendedBlockStorage[DeepConstants.MAX_DEEP_SECTIONS];
+            deep = this.bellow$deep = new ExtendedBlockStorage[DeepConstants.outerSlots()];
         }
         return deep;
     }
@@ -102,11 +115,12 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
 
     @Override
     public void bellow$setDeepSections(ExtendedBlockStorage[] sections) {
-        if (sections != null && sections.length != DeepConstants.MAX_DEEP_SECTIONS) {
+        if (sections != null && sections.length != DeepConstants.outerSlots()) {
             throw new IllegalArgumentException(
-                "deep section array must have " + DeepConstants.MAX_DEEP_SECTIONS + " slots");
+                "outer section array must have " + DeepConstants.outerSlots() + " slots");
         }
         this.bellow$deep = sections;
+        this.bellow$heights = null;
     }
 
     @Override
@@ -160,6 +174,36 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
     }
 
     @Override
+    public boolean bellow$isSkyChecked() {
+        return this.bellow$skyChecked;
+    }
+
+    @Override
+    public void bellow$setSkyChecked(boolean checked) {
+        this.bellow$skyChecked = checked;
+    }
+
+    @Override
+    public boolean bellow$isSkyPending() {
+        return this.bellow$skyPending;
+    }
+
+    @Override
+    public void bellow$setSkyPending(boolean pending) {
+        this.bellow$skyPending = pending;
+    }
+
+    @Override
+    public int[] bellow$peekHeights() {
+        return this.bellow$heights;
+    }
+
+    @Override
+    public void bellow$setHeights(int[] heights) {
+        this.bellow$heights = heights;
+    }
+
+    @Override
     public NBTTagCompound bellow$getGeneratorRecords() {
         return this.bellow$generators;
     }
@@ -172,20 +216,24 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
     // ---------------------------------------------------------------- section lookup
 
     @Unique
-    private ExtendedBlockStorage bellow$deepGet(int sectionY) {
-        ExtendedBlockStorage[] deep = this.bellow$deep;
-        if (deep == null) return null;
-        int slot = sectionY + DeepConstants.MAX_DEEP_SECTIONS;
-        if (slot < 0) return null;
-        // Below the floor of the world is void, even if dormant data exists there.
-        if (sectionY << 4 < ((IDeepWorld) this.worldObj).bellow$getMinY()) return null;
-        return deep[slot];
+    private ExtendedBlockStorage bellow$outerGet(int sectionY) {
+        ExtendedBlockStorage[] outer = this.bellow$deep;
+        if (outer == null) return null;
+        int slot = DeepConstants.slot(sectionY);
+        // Outside the bounds of the world is void, even if dormant data exists there.
+        return slot < 0 || !this.bellow$inWorld(sectionY) ? null : outer[slot];
+    }
+
+    @Unique
+    private boolean bellow$inWorld(int sectionY) {
+        IDeepWorld world = (IDeepWorld) this.worldObj;
+        return sectionY < 0 ? sectionY << 4 >= world.bellow$getMinY() : sectionY << 4 < world.bellow$getMaxY();
     }
 
     /*
      * storageArrays[y >> 4] reads. The ordinal counts every access to the field: getBlock/getBlockMetadata first read
      * storageArrays.length, so their indexed read is the second access. getAreLevelsEmpty clamps its lower bound to 0,
-     * so its read never sees a negative index (its deep part is answered by bellow$deepLevelsEmpty); the redirect is
+     * so its read never sees a negative index (the outer part is answered by bellow$outerLevelsEmpty); the redirect is
      * kept as a guard should another mod remove that clamp.
      */
     @Redirect(
@@ -200,7 +248,7 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
         require = 5,
         allow = 5)
     private ExtendedBlockStorage bellow$readFirst(ExtendedBlockStorage[] array, int index) {
-        return index >= 0 ? array[index] : this.bellow$deepGet(index);
+        return (index & ~15) == 0 ? array[index] : this.bellow$outerGet(index);
     }
 
     @Redirect(
@@ -213,16 +261,30 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
         require = 2,
         allow = 2)
     private ExtendedBlockStorage bellow$readSecond(ExtendedBlockStorage[] array, int index) {
-        return index >= 0 ? array[index] : this.bellow$deepGet(index);
+        return (index & ~15) == 0 ? array[index] : this.bellow$outerGet(index);
+    }
+
+    /** Both reads start with {@code y >> 4 < storageArrays.length}, else air: let the upper sections through. */
+    @Redirect(
+        method = { "getBlock(III)Lnet/minecraft/block/Block;", "getBlockMetadata(III)I" },
+        at = @At(
+            value = "FIELD",
+            target = "Lnet/minecraft/world/chunk/Chunk;storageArrays:[Lnet/minecraft/world/chunk/storage/ExtendedBlockStorage;",
+            args = "array=length",
+            ordinal = 0),
+        require = 2,
+        allow = 2)
+    private int bellow$sectionsToRead(ExtendedBlockStorage[] array) {
+        return 16 + DeepConstants.MAX_UPPER_SECTIONS;
     }
 
     /*
      * Section creation. Vanilla does 'ebs = storageArrays[y >> 4] = new ExtendedBlockStorage(...)' when the section is
-     * missing; that store cannot be redirected (DUP_X2 idiom) and a negative index would throw. Creating the deep
-     * section up front means the vanilla creation branch is never taken below Y 0; where no section may exist (below
-     * the floor, or a chunk whose deep data is of a newer format and read-only) the call is cancelled instead, as
-     * World does for those positions. A new deep section has no skylight, which is correct: the heightmap never goes
-     * below 0, so no column sees the sky below Y 0.
+     * missing; that store cannot be redirected (DUP_X2 idiom) and an outer index would throw. Creating the outer
+     * section up front means the vanilla creation branch is never taken there; where no section may exist (outside
+     * the world, or a chunk whose deep data is of a newer format and read-only) the call is cancelled instead, as
+     * World does for those positions. A new section starts with full sky light where its column sees the sky, as
+     * vanilla's generateSkylightMap (which runs on that branch) does.
      */
     @Inject(
         method = "func_150807_a(IIILnet/minecraft/block/Block;I)Z",
@@ -231,7 +293,7 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
         require = 1)
     private void bellow$prepareForBlock(int x, int y, int z, Block block, int meta,
         CallbackInfoReturnable<Boolean> cir) {
-        if (y < 0 && block != Blocks.air && !this.bellow$ensureDeepSection(y)) cir.setReturnValue(false);
+        if ((y & ~255) != 0 && block != Blocks.air && !this.bellow$ensureOuterSection(y)) cir.setReturnValue(false);
     }
 
     @Inject(
@@ -240,49 +302,97 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
         cancellable = true,
         require = 1)
     private void bellow$prepareForLight(EnumSkyBlock type, int x, int y, int z, int value, CallbackInfo ci) {
-        if (y < 0 && !this.bellow$ensureDeepSection(y)) ci.cancel();
+        if ((y & ~255) != 0 && !this.bellow$ensureOuterSection(y)) ci.cancel();
     }
 
     /**
-     * Vanilla answers a missing section with full sky light, right for the empty air above the terrain. A missing deep
-     * section (a void deep layer: generation off, or nothing placed yet) is dark, as every other light path below Y 0
-     * already answers.
+     * Vanilla answers a missing section with full sky light, right for the empty air above the terrain. A missing outer
+     * section may be under a roof: it has sky light only where its column sees the sky.
      */
     @Inject(method = "getBlockLightValue(IIII)I", at = @At("HEAD"), cancellable = true, require = 1)
-    private void bellow$darkWithoutSection(int x, int y, int z, int skylightSubtracted,
+    private void bellow$lightWithoutSection(int x, int y, int z, int skylightSubtracted,
         CallbackInfoReturnable<Integer> cir) {
-        if (y < 0 && this.bellow$deepGet(y >> 4) == null) cir.setReturnValue(0);
+        if ((y & ~255) == 0 || this.bellow$outerGet(y >> 4) != null) return;
+        cir.setReturnValue(
+            !this.worldObj.provider.hasNoSky && this.canBlockSeeTheSky(x, y, z) ? Math.max(0, 15 - skylightSubtracted)
+                : 0);
     }
 
-    /** Whether the deep section of {@code y} exists now (created if it may). */
+    /** Whether the outer section of {@code y} exists now (created if it may). */
     @Unique
-    private boolean bellow$ensureDeepSection(int y) {
+    private boolean bellow$ensureOuterSection(int y) {
         int sectionY = y >> 4;
-        int slot = sectionY + DeepConstants.MAX_DEEP_SECTIONS;
-        if (slot < 0 || y < ((IDeepWorld) this.worldObj).bellow$getMinY()) return false;
+        int slot = DeepConstants.slot(sectionY);
+        if (slot < 0 || !this.bellow$inWorld(sectionY)) return false;
         // deep data of a newer format is read-only: a section created here would be dropped on save (and sent)
         if (DeepDataManager.isNewer((Chunk) (Object) this)) return false;
         ExtendedBlockStorage[] deep = this.bellow$getDeepSections();
-        if (deep[slot] == null) deep[slot] = new ExtendedBlockStorage(sectionY << 4, !this.worldObj.provider.hasNoSky);
+        if (deep[slot] == null) {
+            ExtendedBlockStorage ebs = new ExtendedBlockStorage(sectionY << 4, !this.worldObj.provider.hasNoSky);
+            SkyHeights.lightNewSection((Chunk) (Object) this, ebs);
+            deep[slot] = ebs;
+        }
         return true;
     }
 
     /**
-     * Vanilla clamps the lower bound to 0. Check the deep part here and let vanilla answer for Y >= 0
-     * (for an all-negative range vanilla's loop does not execute and returns true).
+     * Vanilla clamps the range to 0..255. Check the outer part here and let vanilla answer for the rest (for a range
+     * wholly outside, its loop does not execute and it returns true).
      */
     @Inject(method = "getAreLevelsEmpty(II)Z", at = @At("HEAD"), cancellable = true, require = 1)
-    private void bellow$deepLevelsEmpty(int minY, int maxY, CallbackInfoReturnable<Boolean> cir) {
-        if (minY >= 0 || this.bellow$deep == null) return;
-        int floor = ((IDeepWorld) this.worldObj).bellow$getMinY();
-        int from = Math.max(minY, floor);
-        int to = Math.min(maxY, -1);
-        for (int y = from & ~15; y <= to; y += 16) {
-            ExtendedBlockStorage ebs = this.bellow$deepGet(y >> 4);
+    private void bellow$outerLevelsEmpty(int minY, int maxY, CallbackInfoReturnable<Boolean> cir) {
+        if (minY >= 0 && maxY < 256 || this.bellow$deep == null) return;
+        for (int slot = 0; slot < this.bellow$deep.length; slot++) {
+            int sectionY = DeepConstants.sectionY(slot);
+            if ((sectionY << 4) + 15 < minY || sectionY << 4 > maxY) continue;
+            ExtendedBlockStorage ebs = this.bellow$outerGet(sectionY);
             if (ebs != null && !ebs.isEmpty()) {
                 cir.setReturnValue(false);
                 return;
             }
         }
+    }
+
+    // ---------------------------------------------------------------- heights
+
+    @Shadow
+    public abstract boolean canBlockSeeTheSky(int x, int y, int z);
+
+    /*
+     * Every heightMap[z << 4 | x] read that means "the height of the column". In func_150807_a it decides whether the
+     * change opens or covers the column.
+     */
+    @Redirect(
+        method = { "getHeightValue(II)I", "canBlockSeeTheSky(III)Z",
+            "func_150807_a(IIILnet/minecraft/block/Block;I)Z" },
+        at = @At(
+            value = "FIELD",
+            target = "Lnet/minecraft/world/chunk/Chunk;heightMap:[I",
+            args = "array=get",
+            ordinal = 0),
+        require = 3,
+        allow = 3)
+    private int bellow$columnHeight(int[] map, int index) {
+        return SkyHeights.applies(this.worldObj) ? SkyHeights.get((Chunk) (Object) this, index & 15, index >> 4)
+            : map[index];
+    }
+
+    @Inject(method = "getPrecipitationHeight(II)I", at = @At("HEAD"), cancellable = true, require = 1)
+    private void bellow$rainHeight(int x, int z, CallbackInfoReturnable<Integer> cir) {
+        if (SkyHeights.applies(this.worldObj)) cir.setReturnValue(SkyHeights.rain((Chunk) (Object) this, x, z));
+    }
+
+    @Inject(method = "relightBlock(III)V", at = @At("HEAD"), cancellable = true, require = 1)
+    private void bellow$relight(int x, int y, int z, CallbackInfo ci) {
+        if (!SkyHeights.applies(this.worldObj)) return;
+        SkyHeights.relight((Chunk) (Object) this, x, y, z);
+        ci.cancel();
+    }
+
+    @Inject(method = "generateSkylightMap()V", at = @At("HEAD"), cancellable = true, require = 1)
+    private void bellow$generateSkylight(CallbackInfo ci) {
+        if (!SkyHeights.applies(this.worldObj)) return;
+        SkyHeights.generateSkylight((Chunk) (Object) this);
+        ci.cancel();
     }
 }

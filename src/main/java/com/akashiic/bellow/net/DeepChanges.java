@@ -12,10 +12,10 @@ import net.minecraft.world.chunk.Chunk;
 import com.akashiic.bellow.api.DeepConstants;
 
 /**
- * Block changes below Y 0 of one watched chunk, collected between two player-manager ticks.
+ * Block changes below Y 0 or above Y 255 of one watched chunk, collected between two player-manager ticks.
  * <p>
- * Vanilla packs a change as {@code x << 12 | z << 8 | y} in a short, which cannot represent negative Y, so deep changes
- * are kept apart: {@code (y << 8) | (x << 4) | z} in an int.
+ * Vanilla packs a change as {@code x << 12 | z << 8 | y} in a short, which holds Y 0..255, so these
+ * changes are kept apart: {@code (y << 8) | (x << 4) | z} in an int.
  */
 public final class DeepChanges {
 
@@ -29,7 +29,7 @@ public final class DeepChanges {
 
     private int[] positions = new int[8];
     private int count;
-    private int slotMask;
+    private long slotMask;
     /** Index {@code (y + 512) << 8 | x << 4 | z}; only while a large edit is pending (16 KB). */
     private BitSet seen;
 
@@ -46,14 +46,14 @@ public final class DeepChanges {
                 if (this.positions[i] == packed) return;
             }
             if (this.count == LINEAR_LIMIT) {
-                this.seen = new BitSet(-DeepConstants.ABSOLUTE_MIN_Y << 8);
+                this.seen = new BitSet(DeepConstants.ABSOLUTE_MAX_Y - DeepConstants.ABSOLUTE_MIN_Y << 8);
                 for (int i = 0; i < this.count; i++) mark(this.seen, this.positions[i]);
                 mark(this.seen, packed);
             }
         }
         if (this.count == this.positions.length) this.positions = Arrays.copyOf(this.positions, this.count << 1);
         this.positions[this.count++] = packed;
-        this.slotMask |= 1 << DeepConstants.slot(y >> 4);
+        this.slotMask |= DeepConstants.outerBit(y >> 4);
     }
 
     public void clear() {

@@ -11,7 +11,7 @@ import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 
-/** Client-only {@code World.getSkyBlockTypeBrightness}: {@code if (y < 0) y = 0;}. */
+/** Client-only {@code World.getSkyBlockTypeBrightness}: {@code if (y < 0) y = 0; if (y >= 256) return ...}. */
 @Mixin(value = World.class, priority = 1100)
 public abstract class MixinWorld_DeepClient {
 
@@ -35,5 +35,15 @@ public abstract class MixinWorld_DeepClient {
         allow = 1)
     private int bellow$clamp(int zero) {
         return ((IDeepWorld) (Object) this).bellow$getMinY();
+    }
+
+    @Expression("256")
+    @ModifyExpressionValue(
+        method = "getSkyBlockTypeBrightness(Lnet/minecraft/world/EnumSkyBlock;III)I",
+        at = @At("MIXINEXTRAS:EXPRESSION"),
+        require = 1,
+        allow = 1)
+    private int bellow$ceiling(int height) {
+        return ((IDeepWorld) (Object) this).bellow$getMaxY();
     }
 }

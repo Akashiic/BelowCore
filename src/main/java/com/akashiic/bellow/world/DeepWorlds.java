@@ -49,8 +49,8 @@ public final class DeepWorlds {
         if (world.provider == null) return 0;
         // Client worlds: floor announced by the server (0 until then; the chunk packets also carry it).
         if (!(world instanceof WorldServer)) {
-            Integer announced = world.isRemote ? ClientFloors.get(world.provider.dimensionId) : null;
-            return announced == null ? 0 : announced;
+            int[] announced = world.isRemote ? ClientFloors.get(world.provider.dimensionId) : null;
+            return announced == null ? 0 : announced[0];
         }
         int dim = world.provider.dimensionId;
         // a dimension claimed by its owning mod has deep layers with the claimed floor, whatever the config says
@@ -109,6 +109,59 @@ public final class DeepWorlds {
         writeLock(dir, updated);
         LOCKS.put(dir.getAbsoluteFile(), updated);
         AkashicBellow.LOG.info("Dimension {} of '{}' locked to minY {} ({})", dim, dir.getName(), configured, source);
+        return configured;
+    }
+
+    /**
+     * The ceiling (exclusive) of a world. Dimensions of the config get {@code general.maxY}; one that only its owner
+     * claimed keeps 256. The highest ceiling a dimension was opened with is stored next to its floor and wins over a
+     * lower one of the config, which would hide what was built up there. Raising it is always safe: the new sections
+     * are air, as in a world modern Minecraft upgrades.
+     */
+    public static synchronized int resolveCeiling(World world) {
+        if (world.provider == null) return 256;
+        if (!(world instanceof WorldServer)) {
+            int[] announced = world.isRemote ? ClientFloors.get(world.provider.dimensionId) : null;
+            return announced == null ? 256 : announced[1];
+        }
+        int dim = world.provider.dimensionId;
+        int configured = BellowConfig.isDimensionEnabled(dim) ? DeepConstants.sanitizeMaxY(BellowConfig.maxY) : 256;
+        ISaveHandler handler = world.getSaveHandler();
+        File dir = handler == null ? null : handler.getWorldDirectory();
+        if (dir == null) return configured;
+        NBTTagCompound lock = LOCKS.computeIfAbsent(dir.getAbsoluteFile(), DeepWorlds::readLock);
+        NBTTagCompound ceilings = lock.getCompoundTag("Ceilings");
+        String key = Integer.toString(dim);
+        if (ceilings.hasKey(key)) {
+            if (ceilings.func_150299_b(key) != 3) {
+                throw new IllegalStateException(
+                    "The ceiling of dimension " + dim
+                        + " in "
+                        + new File(dir, FILE_NAME)
+                        + " is not an integer; refusing to guess the height of this world");
+            }
+            int locked = DeepConstants.sanitizeMaxY(ceilings.getInteger(key));
+            if (locked >= configured) {
+                if (locked > configured) {
+                    AkashicBellow.LOG.warn(
+                        "Dimension {} of '{}' was opened with maxY {}; keeping it instead of the configured {} (blocks"
+                            + " above would be hidden)",
+                        dim,
+                        dir.getName(),
+                        locked,
+                        configured);
+                }
+                return locked;
+            }
+        }
+        if (configured <= 256) return 256;
+        NBTTagCompound updated = (NBTTagCompound) lock.copy();
+        NBTTagCompound updatedCeilings = updated.getCompoundTag("Ceilings");
+        updatedCeilings.setInteger(key, configured);
+        updated.setTag("Ceilings", updatedCeilings);
+        writeLock(dir, updated);
+        LOCKS.put(dir.getAbsoluteFile(), updated);
+        AkashicBellow.LOG.info("Dimension {} of '{}' has blocks up to Y {}", dim, dir.getName(), configured - 1);
         return configured;
     }
 

@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Slice;
 
 import com.akashiic.bellow.api.BellowAPI;
+import com.akashiic.bellow.world.Ceiling;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 /**
  * Crucible: CraftBukkit moves the scans of {@code placeInExistingPortal}/{@code makePortal} into
@@ -66,5 +68,15 @@ public abstract class MixinTeleporter_DeepCrucible {
         allow = 1)
     private int bellow$placeToFloorRelaxed(int zero) {
         return BellowAPI.getMinY(this.worldServerInstance);
+    }
+
+    // the top of the scans, and the highest place of a portal forced into the terrain
+    @ModifyExpressionValue(
+        method = { "findPortal(DDDI)Lnet/minecraft/util/ChunkCoordinates;", "createPortal(DDDI)Z" },
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldServer;getActualHeight()I", remap = true),
+        remap = false,
+        require = 1)
+    private int bellow$fromCeiling(int height) {
+        return Ceiling.raise(this.worldServerInstance, height);
     }
 }
