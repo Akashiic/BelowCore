@@ -19,7 +19,7 @@ public abstract class MixinCraftChunk_Deep {
         constant = @Constant(intValue = 255),
         require = 1,
         allow = 1)
-    private int bellow$keepNegativeY(int mask, @Local(argsOnly = true, ordinal = 1) int y) {
-        return y < 0 ? -1 : mask;
+    private int bellow$keepOuterY(int mask, @Local(argsOnly = true, ordinal = 1) int y) {
+        return (y & ~255) != 0 ? -1 : mask;
     }
 }

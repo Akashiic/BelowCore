@@ -195,11 +195,11 @@ public final class StorageProbe {
                 + thrown);
 
         // --- downgrade warning
-        String newer = manager.versionChangeMessage("2");
+        String newer = manager.versionChangeMessage("3");
         check.check(
             "a newer deep format asks for confirmation",
-            newer != null && manager.versionChangeMessage("1") == null && "1".equals(manager.version()),
-            "message for format 2: " + (newer != null));
+            newer != null && manager.versionChangeMessage("1") == null && "2".equals(manager.version()),
+            "message for format 3: " + (newer != null));
     }
 
     private static NBTTagCompound tile(String id, int x, int y, int z) {

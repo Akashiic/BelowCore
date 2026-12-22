@@ -14,7 +14,16 @@ public class BellowConfig {
     @Config.RequiresWorldRestart
     public static int minY;
 
-    @Config.Comment("Dimension ids that receive deep layers.")
+    @Config.Comment({
+        "First block Y above the world for enabled dimensions: 320 (blocks up to Y 319, as Minecraft 1.18+)",
+        "or 256 (the 1.7.10 height). Rounded up to a multiple of 16. The world keeps the highest value it was ever",
+        "opened with: raising it applies to existing worlds (Y 256 and up starts as air), lowering it does not." })
+    @Config.DefaultInt(320)
+    @Config.RangeInt(min = 256, max = 320)
+    @Config.RequiresWorldRestart
+    public static int maxY;
+
+    @Config.Comment("Dimension ids that receive the layers below Y 0 and above Y 255.")
     @Config.DefaultIntList({ 0 })
     @Config.RequiresWorldRestart
     public static int[] dimensions;
@@ -22,6 +31,10 @@ public class BellowConfig {
     @Config.Comment("Natural mob spawning also picks heights below Y 0 (like 1.18+).")
     @Config.DefaultBoolean(true)
     public static boolean spawnMobsInDeep;
+
+    @Config.Comment("Clouds at Y 192 (1.18+) instead of 128 in worlds that go above Y 256. Client only.")
+    @Config.DefaultBoolean(true)
+    public static boolean highClouds;
 
     public static boolean isDimensionEnabled(int dim) {
         if (dimensions == null) return false;

@@ -24,4 +24,11 @@ public abstract class MixinWorldServer_DeepTiles {
     private int bellow$wholeColumnFromFloor(int minY, @Local(argsOnly = true, ordinal = 4) int maxY) {
         return minY == 0 && maxY >= 255 ? BellowAPI.getMinY((World) (Object) this) : minY;
     }
+
+    @ModifyVariable(method = "func_147486_a(IIIIII)Ljava/util/List;", at = @At("HEAD"), argsOnly = true, ordinal = 4)
+    private int bellow$wholeColumnToCeiling(int maxY, @Local(argsOnly = true, ordinal = 1) int minY) {
+        // the floor may have been put in minY already (the order of the two is not fixed)
+        return minY <= 0 && (maxY == 255 || maxY == 256) ? Math.max(maxY, BellowAPI.getMaxY((World) (Object) this))
+            : maxY;
+    }
 }

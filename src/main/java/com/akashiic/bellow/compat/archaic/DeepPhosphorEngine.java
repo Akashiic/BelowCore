@@ -20,7 +20,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 /**
- * Phosphor lighting for worlds with deep layers.
+ * Phosphor lighting for worlds with layers outside Y 0..255.
  * <p>
  * Same algorithm as ArchaicFix's {@link LightingEngine} (a port of Phosphor), with one change: ArchaicFix packs Y into
  * 8 bits ({@code y << 52}), which cannot represent Y below 0. Here positions are packed as
@@ -31,7 +31,7 @@ import cpw.mods.fml.relauncher.SideOnly;
  *   bits 52..61  y + 512     (10 bits: -512 .. 511)
  * </pre>
  * 
- * and out-of-world neighbours are detected by decoding and range checking against {@code [minY, 255]}. Initial
+ * and out-of-world neighbours are detected by decoding and range checking against {@code [minY, maxY)}. Initial
  * brightenings are kept in one queue per light level instead of storing the level in the high bits.
  * <p>
  * Extends ArchaicFix's engine only so that it can be stored in the field ArchaicFix merges into {@link World}; none
@@ -43,6 +43,7 @@ public final class DeepPhosphorEngine extends LightingEngine {
 
     private final World world;
     private final int minY;
+    private final int maxY;
     private final Thread owner = Thread.currentThread();
     private final ReentrantLock lock = new ReentrantLock();
 
@@ -65,12 +66,18 @@ public final class DeepPhosphorEngine extends LightingEngine {
         super(world);
         this.world = world;
         this.minY = BellowAPI.getMinY(world);
+        this.maxY = BellowAPI.getMaxY(world);
         for (int i = 0; i < 6; i++) this.neighbors[i] = new Neighbor();
     }
 
     /** Floor this engine was built for. */
     public int minY() {
         return this.minY;
+    }
+
+    /** Ceiling this engine was built for (exclusive). */
+    public int maxY() {
+        return this.maxY;
     }
 
     private static LongQueue[] newLevelQueues() {
@@ -83,7 +90,7 @@ public final class DeepPhosphorEngine extends LightingEngine {
 
     @Override
     public void scheduleLightUpdate(EnumSkyBlock type, int x, int y, int z) {
-        if (y < this.minY || y > 255) return;
+        if (y < this.minY || y >= this.maxY) return;
         this.acquire();
         try {
             LongQueue q = this.scheduled[type.ordinal()];
@@ -109,8 +116,23 @@ public final class DeepPhosphorEngine extends LightingEngine {
         try {
             this.process(type, q);
         } finally {
+            if (this.updating) this.abandon(type);
             this.lock.unlock();
         }
+    }
+
+    /**
+     * An exception (a block's own light methods run in here) ended the updates half way: without this every later
+     * update would fail as "already processing", on half filled queues.
+     */
+    private void abandon(EnumSkyBlock type) {
+        this.scheduled[type.ordinal()].clear();
+        this.initialDarkenings.clear();
+        for (LongQueue q : this.initialBrightenings) q.clear();
+        for (LongQueue q : this.brightenings) q.clear();
+        for (LongQueue q : this.darkenings) q.clear();
+        this.curChunk = null;
+        this.updating = false;
     }
 
     @SideOnly(Side.CLIENT)
@@ -266,7 +288,7 @@ public final class DeepPhosphorEngine extends LightingEngine {
             nb.x = LightPacking.decodeX(key);
             nb.y = LightPacking.decodeY(key);
             nb.z = LightPacking.decodeZ(key);
-            if (nb.y < this.minY || nb.y > 255) {
+            if (nb.y < this.minY || nb.y >= this.maxY) {
                 nb.chunk = null;
                 continue;
             }
@@ -313,13 +335,11 @@ public final class DeepPhosphorEngine extends LightingEngine {
 
     /** Light stored in the section, the same rule as ArchaicFix's {@code getCachedLightFor} but deep aware. */
     static int storedLight(Chunk chunk, int x, int y, int z, EnumSkyBlock type) {
-        ExtendedBlockStorage ebs = y >= 0 ? chunk.getBlockStorageArray()[y >> 4]
-            : BellowAPI.getDeepSection(chunk, y >> 4);
+        ExtendedBlockStorage ebs = (y & ~255) == 0 ? chunk.getBlockStorageArray()[y >> 4]
+            : BellowAPI.getOuterSection(chunk, y >> 4);
         if (ebs == null) {
-            // Above the terrain a missing section is open sky; below Y 0 there is never sky.
-            return type == EnumSkyBlock.Sky && y >= 0 && chunk.canBlockSeeTheSky(x & 15, y, z & 15)
-                ? type.defaultLightValue
-                : 0;
+            // a missing section is all air: sun light where its column is open
+            return type == EnumSkyBlock.Sky && chunk.canBlockSeeTheSky(x & 15, y, z & 15) ? type.defaultLightValue : 0;
         }
         if (type == EnumSkyBlock.Sky)
             return chunk.worldObj.provider.hasNoSky ? 0 : ebs.getExtSkylightValue(x & 15, y & 15, z & 15);

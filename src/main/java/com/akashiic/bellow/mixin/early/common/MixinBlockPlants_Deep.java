@@ -28,4 +28,14 @@ public abstract class MixinBlockPlants_Deep {
         @Local(argsOnly = true, ordinal = 1) int y) {
         return y >= BellowAPI.getMinY(world);
     }
+
+    @Expression("256")
+    @ModifyExpressionValue(
+        method = "canBlockStay(Lnet/minecraft/world/World;III)Z",
+        at = @At("MIXINEXTRAS:EXPRESSION"),
+        require = 1,
+        allow = 1)
+    private int bellow$stayToCeiling(int height, @Local(argsOnly = true) World world) {
+        return BellowAPI.getMaxY(world);
+    }
 }

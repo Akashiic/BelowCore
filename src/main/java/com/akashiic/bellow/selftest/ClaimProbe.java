@@ -134,7 +134,7 @@ public final class ClaimProbe implements IDeepGenerator {
     public static void run(BukkitProbe.Check check) {
         WorldServer end = MinecraftServer.getServer()
             .worldServerForDimension(DIM);
-        check.check("API version", BellowAPI.apiVersion() == 7, "apiVersion " + BellowAPI.apiVersion());
+        check.check("API version", BellowAPI.apiVersion() == 8, "apiVersion " + BellowAPI.apiVersion());
         check.check(
             "dimension claims: conflicting and invalid claims refused, the same claim twice allowed",
             registrationOk,
@@ -313,6 +313,9 @@ public final class ClaimProbe implements IDeepGenerator {
             for (int i = 0; i < 256; i++) for (int y = 0; y <= 4; y++)
                 end.setBlock((AX << 4) + (i & 15), y, (AX << 4) + (i >> 4), Blocks.bedrock, 0, 2);
             for (int x = 0; x < 16; x++) end.setBlock((AX << 4) + x, -1, AX << 4, Blocks.air, 0, 2);
+            // the End of a modded world can have an island here; the heights below need the two columns open
+            for (int x = 0; x < 2; x++)
+                for (int y = 5; y < 256; y++) end.setBlock((AX << 4) + x, y, (AX << 4) + 15, Blocks.air, 0, 2);
         } finally {
             DeepGenerators.hideForTests(false);
         }

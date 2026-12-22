@@ -1,27 +1,22 @@
 package com.akashiic.bellow.mixin.early.common;
 
-import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 import com.akashiic.bellow.api.BellowAPI;
 
 /**
- * Deep section lookup for the vanilla {@code Chunk.getSavedLightValue}. Not applied when ArchaicFix's Phosphor
+ * Outer section lookup for the vanilla {@code Chunk.getSavedLightValue}. Not applied when ArchaicFix's Phosphor
  * overwrites that method (see {@code common.MixinChunk_DeepLightPhosphor}).
  * <p>
- * A missing deep section reports 0: unlike missing sections above the terrain, there is never sky above it.
+ * A missing section answers what vanilla does: full sky light where its column sees the sky.
  */
 @Mixin(value = Chunk.class, priority = 1100)
 public abstract class MixinChunk_DeepLightVanilla {
-
-    @Shadow
-    public World worldObj;
 
     @Redirect(
         method = "getSavedLightValue(Lnet/minecraft/world/EnumSkyBlock;III)I",
@@ -32,8 +27,6 @@ public abstract class MixinChunk_DeepLightVanilla {
             ordinal = 0),
         require = 1)
     private ExtendedBlockStorage bellow$read(ExtendedBlockStorage[] array, int index) {
-        if (index >= 0) return array[index];
-        if (index << 4 < BellowAPI.getMinY(this.worldObj)) return null;
-        return BellowAPI.getDeepSection((Chunk) (Object) this, index);
+        return (index & ~15) == 0 ? array[index] : BellowAPI.getOuterSection((Chunk) (Object) this, index);
     }
 }

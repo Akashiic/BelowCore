@@ -101,7 +101,7 @@ public final class DeepDecorator {
             // whatever was written is saved and sent, even when a step failed
             centre.setChunkModified();
             for (int i = 0; i < 9; i++) {
-                int slots = view.touchedSlots(i);
+                long slots = view.touchedSlots(i);
                 if (slots == 0) continue;
                 Chunk c = view.chunk(i);
                 c.setChunkModified();

@@ -9,6 +9,7 @@ import com.akashiic.bellow.api.BellowAPI;
 import com.akashiic.bellow.api.DeepConstants;
 import com.akashiic.bellow.api.IDeepChunk;
 import com.akashiic.bellow.storage.IDeepChunkInternal;
+import com.akashiic.bellow.world.SkyHeights;
 
 /**
  * Entry point of deep generation, called from {@code Chunk.onChunkLoad} on the server. That method runs for every
@@ -38,7 +39,10 @@ public final class DeepGen {
         IDeepChunkInternal state = (IDeepChunkInternal) chunk;
         if (!DeepGenerators.anyFor(world)) {
             // no generator makes this dimension's deep layer: a provisional one, once, or none; the chunk stays NONE
-            if (!state.bellow$isProvisional() && GenConfig.provisionalLayer) DeepTerrain.provisional(chunk, minY);
+            if (!state.bellow$isProvisional() && GenConfig.provisionalLayer) {
+                DeepTerrain.provisional(chunk, minY);
+                SkyHeights.invalidate(chunk);
+            }
             return;
         }
         DeepTerrain.prepare(chunk, minY);
@@ -47,6 +51,7 @@ public final class DeepGen {
         DeepTerrain.replaceLegacyBedrock(chunk);
         state.bellow$setProvisional(false);
         state.bellow$setGenState(DeepConstants.GEN_TERRAIN);
+        SkyHeights.invalidate(chunk);
     }
 
     /**
@@ -56,7 +61,9 @@ public final class DeepGen {
      */
     public static void afterChunkLoad(Chunk chunk) {
         World world = chunk.worldObj;
-        if (world == null || world.isRemote || !(world instanceof WorldServer) || !GenConfig.enabled) return;
+        if (world == null || world.isRemote || !(world instanceof WorldServer)) return;
+        checkSky((WorldServer) world, chunk);
+        if (!GenConfig.enabled) return;
         int minY = BellowAPI.getMinY(world);
         byte state = ((IDeepChunk) chunk).bellow$getGenState();
         if (minY >= 0 || state == DeepConstants.GEN_NONE) return;
@@ -65,5 +72,20 @@ public final class DeepGen {
             DeepStages.queue((WorldServer) world, chunk);
         }
         DeepDecorator.tryAround((WorldServer) world, chunk, minY);
+    }
+
+    /**
+     * Sun light outside Y 0..255 that is due: looked for once per chunk (new ones, and those saved by versions where it
+     * stopped at Y 0), given by {@link DeepStages} when the neighbours are there. This chunk may be the one that a
+     * neighbour waits for.
+     */
+    private static void checkSky(WorldServer world, Chunk chunk) {
+        if (world.provider.hasNoSky || !SkyHeights.applies(world)) return;
+        IDeepChunkInternal state = (IDeepChunkInternal) chunk;
+        if (!state.bellow$isSkyChecked()) {
+            state.bellow$setSkyChecked(true);
+            if (SkyHeights.reachesOutside(chunk)) state.bellow$setSkyPending(true);
+        }
+        if (DeepStages.skyDueAround(world, chunk)) DeepStages.queue(world, chunk);
     }
 }

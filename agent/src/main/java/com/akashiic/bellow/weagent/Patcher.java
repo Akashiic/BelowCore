@@ -43,6 +43,11 @@ final class Patcher implements Opcodes {
     static final String HELPER_DESC = "(L" + WORLD + ";)I";
     static final String PROPERTY_PREFIX = "akashicbellow.floor.";
 
+    /** Static helper added where needed: a world's highest block Y, given WorldEdit's own answer. */
+    static final String TOP_HELPER = "akashicbellow$maxY";
+    static final String TOP_HELPER_DESC = "(IL" + WORLD + ";)I";
+    static final String TOP_PROPERTY_PREFIX = "akashicbellow.ceiling.";
+
     /** One instruction of a pattern. */
     interface Insn {
 
@@ -52,13 +57,14 @@ final class Patcher implements Opcodes {
     private final ClassReader reader;
     final ClassNode cls;
     private int edits;
+    private boolean floorUsed, ceilingUsed;
 
     Patcher(byte[] bytes) {
         this.reader = new ClassReader(bytes);
         this.cls = new ClassNode();
         this.reader.accept(this.cls, 0);
         for (MethodNode m : this.cls.methods) {
-            if (HELPER.equals(m.name)) throw new IllegalStateException("already patched");
+            if (HELPER.equals(m.name) || TOP_HELPER.equals(m.name)) throw new IllegalStateException("already patched");
         }
     }
 
@@ -68,7 +74,8 @@ final class Patcher implements Opcodes {
 
     byte[] finish() {
         if (this.edits == 0) throw new IllegalStateException("no edits");
-        this.cls.methods.add(helper());
+        if (this.floorUsed) this.cls.methods.add(helper());
+        if (this.ceilingUsed) this.cls.methods.add(topHelper());
         ClassWriter writer = new ClassWriter(this.reader, ClassWriter.COMPUTE_MAXS);
         this.cls.accept(writer);
         return writer.toByteArray();
@@ -173,6 +180,15 @@ final class Patcher implements Opcodes {
         InsnList list = new InsnList();
         for (AbstractInsnNode n : worldLoad) list.add(n);
         list.add(new MethodInsnNode(INVOKESTATIC, this.cls.name, HELPER, HELPER_DESC, false));
+        this.floorUsed = true;
+        return list;
+    }
+
+    /** Raises the top Y on the stack to the world's: {@code worldLoad} (leaving a World) and the helper call. */
+    InsnList ceiling(AbstractInsnNode... worldLoad) {
+        InsnList list = list(worldLoad);
+        list.add(new MethodInsnNode(INVOKESTATIC, this.cls.name, TOP_HELPER, TOP_HELPER_DESC, false));
+        this.ceilingUsed = true;
         return list;
     }
 
@@ -294,29 +310,51 @@ final class Patcher implements Opcodes {
      */
     private static MethodNode helper() {
         MethodNode m = new MethodNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, HELPER, HELPER_DESC, null, null);
-        InsnList c = m.instructions;
+        limit(m.instructions, 0, PROPERTY_PREFIX, "min", new InsnNode(ICONST_0));
+        return m;
+    }
+
+    /**
+     * <pre>
+     * private static synthetic int akashicbellow$maxY(int top, World world) {
+     *     if (world == null) return top;
+     *     String name = world.getName();
+     *     if (name == null) return top;
+     *     return Math.max(top, Integer.getInteger("akashicbellow.ceiling." + name, 0));
+     * }
+     * </pre>
+     */
+    private static MethodNode topHelper() {
+        MethodNode m = new MethodNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, TOP_HELPER, TOP_HELPER_DESC, null, null);
+        limit(m.instructions, 1, TOP_PROPERTY_PREFIX, "max", new VarInsnNode(ILOAD, 0));
+        return m;
+    }
+
+    /** The shared body: {@code world} is the local with the World, {@code fallback} loads WorldEdit's own limit. */
+    private static void limit(InsnList c, int world, String prefix, String choose, AbstractInsnNode fallback) {
         LabelNode named = new LabelNode(), build = new LabelNode();
-        c.add(new VarInsnNode(ALOAD, 0));
+        int name = world + 1;
+        c.add(new VarInsnNode(ALOAD, world));
         c.add(new JumpInsnNode(IFNONNULL, named));
-        c.add(new InsnNode(ICONST_0));
+        c.add(fallback);
         c.add(new InsnNode(IRETURN));
         c.add(named);
         c.add(new FrameNode(F_SAME, 0, null, 0, null));
-        c.add(new VarInsnNode(ALOAD, 0));
+        c.add(new VarInsnNode(ALOAD, world));
         c.add(new MethodInsnNode(INVOKEINTERFACE, WORLD, "getName", "()Ljava/lang/String;", true));
-        c.add(new VarInsnNode(ASTORE, 1));
-        c.add(new VarInsnNode(ALOAD, 1));
+        c.add(new VarInsnNode(ASTORE, name));
+        c.add(new VarInsnNode(ALOAD, name));
         c.add(new JumpInsnNode(IFNONNULL, build));
-        c.add(new InsnNode(ICONST_0));
+        c.add(copy(fallback));
         c.add(new InsnNode(IRETURN));
         c.add(build);
         c.add(new FrameNode(F_APPEND, 1, new Object[] { "java/lang/String" }, 0, null));
-        c.add(new InsnNode(ICONST_0));
+        c.add(copy(fallback));
         c.add(new TypeInsnNode(NEW, "java/lang/StringBuilder"));
         c.add(new InsnNode(DUP));
-        c.add(new LdcInsnNode(PROPERTY_PREFIX));
+        c.add(new LdcInsnNode(prefix));
         c.add(new MethodInsnNode(INVOKESPECIAL, "java/lang/StringBuilder", "<init>", "(Ljava/lang/String;)V", false));
-        c.add(new VarInsnNode(ALOAD, 1));
+        c.add(new VarInsnNode(ALOAD, name));
         c.add(
             new MethodInsnNode(
                 INVOKEVIRTUAL,
@@ -334,8 +372,7 @@ final class Patcher implements Opcodes {
                 "(Ljava/lang/String;I)Ljava/lang/Integer;",
                 false));
         c.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false));
-        c.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false));
+        c.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Math", choose, "(II)I", false));
         c.add(new InsnNode(IRETURN));
-        return m;
     }
 }

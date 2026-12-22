@@ -6,17 +6,16 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
  * Implemented by {@link net.minecraft.world.chunk.Chunk} through a mixin. Read-only: the deep state of a chunk changes
  * only through Bellow (generation stages, {@link IDeepRegion}, {@code World} writes).
  * <p>
- * Deep sections live outside the vanilla {@code storageArrays}: index
- * {@code (y >> 4) + DeepConstants.MAX_DEEP_SECTIONS}
- * for {@code y < 0}. The array is allocated lazily and always has {@link DeepConstants#MAX_DEEP_SECTIONS} slots so that
- * storage never depends on the (lazily resolved) floor of the world. Slots below the world floor are kept dormant and
- * saved back untouched.
+ * Sections below Y 0 and (since API 8) from Y 256 up live outside the vanilla {@code storageArrays}, at index
+ * {@link DeepConstants#slot DeepConstants.slot(y >> 4)}. The array is allocated lazily and always has
+ * {@link DeepConstants#outerSlots()} slots so that storage never depends on the (lazily resolved) bounds of the world.
+ * Slots outside the bounds of the world are kept dormant and saved back untouched.
  */
 public interface IDeepChunk {
 
     /**
-     * The raw slot array, null when the chunk never had deep data. Includes the dormant slots below the floor: prefer
-     * {@link BellowAPI#getDeepSection}, which hides them.
+     * The raw slot array, null when the chunk never had deep data. Includes the dormant slots outside the world: prefer
+     * {@link BellowAPI#getOuterSection}, which hides them.
      */
     ExtendedBlockStorage[] bellow$peekDeepSections();
 

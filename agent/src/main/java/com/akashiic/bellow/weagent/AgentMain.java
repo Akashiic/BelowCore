@@ -34,7 +34,7 @@ public final class AgentMain {
         System.setProperty(ARMED_PROPERTY, version());
         // initialised here, not inside transform(), where a failure would be swallowed by the JVM
         int targets = WorldEditPatches.TARGETS.size();
-        System.err.println(TAG + version() + " armed; exact WorldEdit 6.1.9 Y floor patch only (" + targets + " classes).");
+        System.err.println(TAG + version() + " armed; exact WorldEdit 6.1.9 world height patch only (" + targets + " classes).");
         inst.addTransformer(new WorldEditTransformer(), false);
     }
 

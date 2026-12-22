@@ -68,6 +68,7 @@ public final class ClientSelfTest {
             switch (this.state) {
                 case 0:
                     if (mc.currentScreen instanceof GuiMainMenu) {
+                        mc.gameSettings.pauseOnLostFocus = false; // no window manager gives the window focus here
                         FileUtils.deleteDirectory(new File(mc.mcDataDir, "saves/" + SAVE));
                         WorldSettings settings = new WorldSettings(
                             20261027L,
@@ -169,6 +170,9 @@ public final class ClientSelfTest {
                 case 12: // sky seen from an open pit at several heights, down to the deep layer
                     this.skyStep(mc);
                     break;
+                case 14: // above the old ceiling
+                    this.highStep(mc);
+                    break;
                 case 13: // to the Nether and back: the new client world must light the deep layer
                     this.tripStep(mc);
                     break;
@@ -257,15 +261,100 @@ public final class ClientSelfTest {
             if (++this.skyIndex >= SKY_HEIGHTS.length) {
                 this.camActive = false;
                 mc.gameSettings.fovSetting = 70.0F;
-                mc.gameSettings.hideGUI = false;
-                this.oldWorld = mc.theWorld;
-                // nothing to look at from here on (light values only): software GL renders a far view very slowly
-                mc.gameSettings.renderDistanceChunks = 3;
-                mc.gameSettings.hideGUI = true;
-                this.tripRequested = true;
-                this.state = 13;
+                this.state = 14;
                 this.timer = 0;
             }
+        }
+    }
+
+    // Above Y 255: a platform at Y 300 with a wall from Y 250 to 306 behind it, sent with the chunks; a chest and a
+    // block at Y 319 placed when the client is there, sent as changes.
+    private static final int HIGH_Y = 300;
+    private volatile boolean highRequested;
+    private volatile boolean highReady;
+
+    private void highStep(Minecraft mc) {
+        this.camY = HIGH_Y + 1;
+        this.camYaw = 0.0F;
+        this.camPitch = 5.0F;
+        this.camActive = true;
+        mc.thePlayer.motionX = mc.thePlayer.motionY = mc.thePlayer.motionZ = 0;
+        this.timer++;
+        if (this.timer == 40) this.highRequested = true;
+        if (!this.highReady || this.timer < 300) return;
+        if (this.timer == 300) {
+            this.verifyHigh(mc);
+            this.shot(mc, "bellow-high-platform");
+            return;
+        }
+        this.camPitch = 60.0F;
+        if (this.timer < 360) return;
+        this.shot(mc, "bellow-high-down");
+        this.camActive = false;
+        this.oldWorld = mc.theWorld;
+        // nothing to look at from here on (light values only): software GL renders a far view very slowly
+        mc.gameSettings.renderDistanceChunks = 3;
+        mc.gameSettings.hideGUI = true;
+        this.tripRequested = true;
+        this.state = 13;
+        this.timer = 0;
+    }
+
+    private void verifyHigh(Minecraft mc) {
+        WorldServer server = MinecraftServer.getServer()
+            .worldServerForDimension(0);
+        net.minecraft.world.World client = mc.theWorld;
+        int minY = BellowAPI.getMinY(client), maxY = BellowAPI.getMaxY(client);
+        this.check("client ceiling", maxY == BellowAPI.getMaxY(server) && maxY == 320, "client " + maxY);
+        int blocks = 0, light = 0, heights = 0, compared = 0;
+        String first = "";
+        for (int dx = -14; dx <= 14; dx++) for (int dz = -14; dz <= 40; dz++) {
+            int x = this.px + dx, z = this.pz + dz;
+            if (client.getHeightValue(x, z) != server.getHeightValue(x, z)) heights++;
+            for (int y = minY; y < maxY; y++) {
+                if (y == 0) y = 256; // Y 0..255 is not ours
+                compared++;
+                if (client.getBlock(x, y, z) != server.getBlock(x, y, z)) blocks++;
+                int is = client.getSavedLightValue(net.minecraft.world.EnumSkyBlock.Sky, x, y, z);
+                int should = server.getSavedLightValue(net.minecraft.world.EnumSkyBlock.Sky, x, y, z);
+                if (is == should) continue;
+                if (light++ == 0) first = ", first at " + dx + " " + y + " " + dz + ": " + is + " for " + should;
+            }
+        }
+        this.check(
+            "client blocks, heights and sun light match the server above Y 255 and in an open pit",
+            blocks == 0 && light == 0 && heights == 0,
+            blocks + " blocks, " + light + " light values, " + heights + " heights of " + compared + first);
+        int pit = client.getSavedLightValue(net.minecraft.world.EnumSkyBlock.Sky, this.px, -40, this.pz);
+        this.check(
+            "full sun light at the bottom of an open pit on the client",
+            pit == 15 && client.canBlockSeeTheSky(this.px, -40, this.pz),
+            "light at Y -40: " + pit);
+        int z = this.pz + 30;
+        Object chest = client.getChunkFromBlockCoords(this.px + 2, z + 2).chunkTileEntityMap
+            .get(new net.minecraft.world.ChunkPosition(this.px + 2 & 15, HIGH_Y + 1, z + 2 & 15));
+        this.check(
+            "changes above Y 255 reach the client",
+            chest != null && client.getBlock(this.px, maxY - 1, z) == Blocks.wool,
+            "chest " + chest
+                + ", block at Y 319 "
+                + Block.blockRegistry.getNameForObject(client.getBlock(this.px, maxY - 1, z)));
+        client.setBlock(this.px + 8, HIGH_Y + 5, z, Blocks.glowstone, 0, 3);
+        int own = client.getSavedLightValue(net.minecraft.world.EnumSkyBlock.Block, this.px + 9, HIGH_Y + 5, z);
+        client.setBlock(this.px + 8, HIGH_Y + 5, z, Blocks.air, 0, 3);
+        this.check("client light engine works above Y 255 on its own", own == 14, "next to a glowstone " + own);
+        this.check(
+            "player stands above Y 255",
+            mc.thePlayer.posY > 256 && mc.theWorld.provider.getCloudHeight() > 190,
+            "posY " + mc.thePlayer.posY + ", clouds at " + mc.theWorld.provider.getCloudHeight());
+    }
+
+    private void buildHigh(WorldServer w) {
+        int z = this.pz + 30;
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) w.setBlock(this.px + dx, HIGH_Y, z + dz, Blocks.quartz_block, 0, 3);
+            for (int y = 250; y <= HIGH_Y + 6; y++)
+                w.setBlock(this.px + dx, y, z + 7, Blocks.wool, (y >> 4) % 2 == 0 ? 14 : 11, 3);
         }
     }
 
@@ -332,12 +421,13 @@ public final class ClientSelfTest {
         int minY = BellowAPI.getMinY(w);
         this.px = this.bx + 400;
         this.pz = this.bz;
-        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 4; dz++)
             w.theChunkProviderServer.loadChunk((this.px >> 4) + dx, (this.pz >> 4) + dz);
         for (int y = 255; y >= minY + 4; y--) for (int dx = -12; dx <= 12; dx++) for (int dz = -12; dz <= 12; dz++) {
             if (w.getBlock(this.px + dx, y, this.pz + dz) != Blocks.air)
                 w.setBlock(this.px + dx, y, this.pz + dz, Blocks.air, 0, 2);
         }
+        this.buildHigh(w);
         // a marker in the wall: the client has the pit once it sees this stone and air at the centre
         for (int y = minY + 4; y < 0; y++) w.setBlock(this.px + 13, y, this.pz, Blocks.stone, 0, 2);
     }
@@ -425,7 +515,16 @@ public final class ClientSelfTest {
         if (event.phase == TickEvent.Phase.END && this.camActive) {
             EntityPlayerMP p = (EntityPlayerMP) MinecraftServer.getServer()
                 .worldServerForDimension(0).playerEntities.get(0);
-            if (this.state == 12) {
+            if (this.state == 14) {
+                if (this.highRequested && !this.highReady) {
+                    WorldServer w = p.getServerForPlayer();
+                    w.setBlock(this.px + 2, HIGH_Y + 1, this.pz + 32, Blocks.chest, 0, 3);
+                    w.setBlock(this.px, BellowAPI.getMaxY(w) - 1, this.pz + 30, Blocks.wool, 4, 3);
+                    this.highReady = true;
+                }
+                p.playerNetServerHandler
+                    .setPlayerLocation(this.px + 0.5, this.camY, this.pz + 26.5, this.camYaw, this.camPitch);
+            } else if (this.state == 12) {
                 p.playerNetServerHandler
                     .setPlayerLocation(this.px + 0.5, this.camY, this.pz + 0.5, this.camYaw, this.camPitch);
             } else {
@@ -530,6 +629,13 @@ public final class ClientSelfTest {
             "client blocks match server below Y 0",
             mismatches == 0,
             mismatches + "/" + compared + " mismatches");
+        // a synced position a little inside the floor is raised onto it, and nowhere else
+        net.minecraft.entity.item.EntityItem item = new net.minecraft.entity.item.EntityItem(mc.theWorld);
+        item.setPositionAndRotation2(this.x0 + 0.5, this.y0 + item.yOffset - 0.05, this.z0 + 0.5, 0.0F, 0.0F, 3);
+        this.check(
+            "a synced item stays on the deep floor on the client",
+            Math.abs(item.boundingBox.minY - this.y0) < 0.01,
+            "feet at Y " + item.boundingBox.minY + ", floor " + this.y0);
         int tx = this.x0, ty = this.y0 + 2, tz = this.z0 + 7;
         this.check(
             "wall torch on client",

@@ -37,12 +37,14 @@ public final class BellowAPI {
      * by
      * the mod that owns them ({@link #claimDimension}, {@link #getDimensionOwner}). 6: the owner of a claimed dimension
      * chooses what replaces the legacy bedrock there ({@link IDeepGenerator#legacyBedrockReplacement}). 7: also where Y
-     * -1 is open, and air or fluid sources (lit by the World at the light stage). Read at runtime: call
+     * -1 is open, and air or fluid sources (lit by the World at the light stage). 8: worlds up to Y 319
+     * ({@link #getMaxY}, {@link #getOuterSection}, {@link #resendOuterSections}, {@link #getSurfaceHeight}) and direct
+     * sun light below 0. Read at runtime: call
      * {@link #apiVersion()} (a mod compiled against version 2 that runs with version 1 gets a {@code NoSuchMethodError}
      * it can catch, instead of a value copied in at compile time).
      */
     public static int apiVersion() {
-        return 7;
+        return 8;
     }
 
     /** Same as {@link #apiVersion()}; not a compile-time constant, so javac does not copy it into other mods. */
@@ -55,6 +57,26 @@ public final class BellowAPI {
         return world == null ? 0 : ((IDeepWorld) world).bellow$getMinY();
     }
 
+    /**
+     * First Y above the world (exclusive): 256, or up to {@link DeepConstants#ABSOLUTE_MAX_Y} for worlds with upper
+     * layers. {@code World.getHeight()} keeps answering 256: other mods use it to walk the 16 vanilla sections.
+     *
+     * @since API 8
+     */
+    public static int getMaxY(World world) {
+        return world == null ? 256 : ((IDeepWorld) world).bellow$getMaxY();
+    }
+
+    /**
+     * Whether blocks exist outside Y 0..255 in this world.
+     *
+     * @since API 8
+     */
+    public static boolean isExtended(World world) {
+        return world != null
+            && (((IDeepWorld) world).bellow$getMinY() < 0 || ((IDeepWorld) world).bellow$getMaxY() > 256);
+    }
+
     public static boolean hasDeepLayers(World world) {
         return getMinY(world) < 0;
     }
@@ -65,10 +87,34 @@ public final class BellowAPI {
      * chunks may reload.
      */
     public static ExtendedBlockStorage getDeepSection(Chunk chunk, int sectionY) {
+        return sectionY < 0 ? getOuterSection(chunk, sectionY) : null;
+    }
+
+    /**
+     * Returns the storage of a section outside the vanilla column ({@code sectionY < 0} or {@code >= 16}, inside the
+     * bounds of the world), or {@code null}. A missing section above Y 255 is open air. Same rules as
+     * {@link #getDeepSection}.
+     *
+     * @since API 8
+     */
+    public static ExtendedBlockStorage getOuterSection(Chunk chunk, int sectionY) {
         int slot = DeepConstants.slot(sectionY);
-        if (slot < 0 || sectionY << 4 < getMinY(chunk.worldObj)) return null;
-        ExtendedBlockStorage[] deep = ((IDeepChunk) chunk).bellow$peekDeepSections();
-        return deep == null ? null : deep[slot];
+        if (slot < 0) return null;
+        ExtendedBlockStorage[] outer = ((IDeepChunk) chunk).bellow$peekDeepSections();
+        if (outer == null || sectionY << 4 < getMinY(chunk.worldObj) || sectionY << 4 >= getMaxY(chunk.worldObj))
+            return null;
+        return outer[slot];
+    }
+
+    /**
+     * First Y of a column that sees the sky, from the floor to the ceiling of the world: one above the highest block
+     * that stops light, or the floor for an open column. {@code Chunk.heightMap} holds the same value clamped to
+     * 0..256, because other mods index sections with it.
+     *
+     * @since API 8
+     */
+    public static int getSurfaceHeight(Chunk chunk, int localX, int localZ) {
+        return chunk.getHeightValue(localX & 15, localZ & 15);
     }
 
     /**
@@ -189,6 +235,16 @@ public final class BellowAPI {
      * @param slotMask bit {@link DeepConstants#slot slot(sectionY)} set for each section to send
      */
     public static void resendDeepSections(WorldServer world, Chunk chunk, int slotMask) {
+        resendOuterSections(world, chunk, slotMask & 0xFFFFFFFFL);
+    }
+
+    /**
+     * {@link #resendDeepSections} for sections below 0 and above Y 255.
+     *
+     * @param slotMask the {@link DeepConstants#outerBit} of each section to send
+     * @since API 8
+     */
+    public static void resendOuterSections(WorldServer world, Chunk chunk, long slotMask) {
         if (slotMask == 0) return;
         LongHashMap instances = ((PlayerManagerAccessor) world.getPlayerManager()).bellow$getPlayerInstances();
         long key = (long) chunk.xPosition + 2147483647L | (long) chunk.zPosition + 2147483647L << 32;

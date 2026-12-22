@@ -290,8 +290,8 @@ public final class GeneratorProbe implements IDeepGenerator {
         List<String> recorded = DeepWorlds.recordedGenerators(world);
         check.check(
             "generators of the dimension recorded in akashicbellow.dat",
-            Arrays.asList(TestLayer.ID, ID + "@" + VERSION, ID2)
-                .equals(recorded),
+            // mods of the pack may have generators too
+            recorded.containsAll(Arrays.asList(TestLayer.ID, ID + "@" + VERSION, ID2)),
             "" + recorded);
         DeepStages.drain(world); // what earlier checks queued
         int calls0 = p.terrainCalls.size();
@@ -336,7 +336,7 @@ public final class GeneratorProbe implements IDeepGenerator {
 
         // the stages after the tick have not run yet: sections wait to be sent (merged per chunk), callbacks wait
         Chunk ac = world.getChunkFromChunkCoords(AC, AC);
-        int pendingMask = DeepStages.pendingResend(world, ac);
+        long pendingMask = DeepStages.pendingResend(world, ac);
         int chamberBit = DeepConstants.slotBit((minY + CHAMBER) >> 4);
         int early = 0;
         for (int cx = A0 - 1; cx <= A1 + 1; cx++) for (int cz = A0 - 1; cz <= A1 + 1; cz++) {
@@ -349,7 +349,7 @@ public final class GeneratorProbe implements IDeepGenerator {
                 + ","
                 + AC
                 + " to send: "
-                + Integer.toBinaryString(pendingMask)
+                + Long.toBinaryString(pendingMask)
                 + "; chunks of the area with a callback before the tick: "
                 + early);
         DeepStages.drain(world);
@@ -585,7 +585,7 @@ public final class GeneratorProbe implements IDeepGenerator {
         Chunk centre = world.getChunkFromChunkCoords(E, E);
         Chunk neighbour = world.getChunkFromChunkCoords(E, E + 1);
         int glassBit = DeepConstants.slotBit((minY + 40) >> 4);
-        int sent = DeepStages.pendingResend(world, neighbour);
+        long sent = DeepStages.pendingResend(world, neighbour);
         boolean glass = world.getBlock((E << 4) + 3, minY + 40, (E << 4) + 17) == Blocks.glass;
         int stages = BellowAPI.getGeneratorStages(centre, ID);
         check.check(
@@ -597,7 +597,7 @@ public final class GeneratorProbe implements IDeepGenerator {
                 && (stages & DeepConstants.STAGE_DECORATE) != 0,
             "glass " + glass
                 + ", neighbour sections queued "
-                + Integer.toBinaryString(sent)
+                + Long.toBinaryString(sent)
                 + ", neighbour modified "
                 + neighbour.isModified
                 + ", second generator ran "

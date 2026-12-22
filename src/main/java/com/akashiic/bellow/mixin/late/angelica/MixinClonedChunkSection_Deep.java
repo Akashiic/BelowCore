@@ -13,22 +13,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.akashiic.bellow.api.BellowAPI;
 import com.gtnewhorizons.angelica.compat.mojang.ChunkSectionPos;
 
-/** Copies of sections for the meshing threads: read deep sections from the deep storage. */
+/** Copies of sections for the meshing threads: read outer sections from their storage. */
 @Pseudo
 @Mixin(targets = "com.gtnewhorizons.angelica.rendering.celeritas.world.cloned.ClonedChunkSection", remap = false)
 public abstract class MixinClonedChunkSection_Deep {
 
     @Inject(method = "isOutOfBuildLimitVertically", at = @At("HEAD"), cancellable = true, require = 1)
     private static void bellow$limits(World world, int y, CallbackInfoReturnable<Boolean> cir) {
-        int floor = BellowAPI.getMinY(world);
-        if (floor < 0) cir.setReturnValue(y < floor || y >= 256);
+        if (BellowAPI.isExtended(world))
+            cir.setReturnValue(y < BellowAPI.getMinY(world) || y >= BellowAPI.getMaxY(world));
     }
 
     @Inject(method = "getChunkSection", at = @At("HEAD"), cancellable = true, require = 1)
     private void bellow$deepSection(Chunk chunk, ChunkSectionPos pos,
         CallbackInfoReturnable<ExtendedBlockStorage> cir) {
-        if (pos.y >= 0) return;
-        cir.setReturnValue(
-            pos.y << 4 < BellowAPI.getMinY(chunk.worldObj) ? null : BellowAPI.getDeepSection(chunk, pos.y));
+        if ((pos.y & ~15) != 0) cir.setReturnValue(BellowAPI.getOuterSection(chunk, pos.y));
     }
 }

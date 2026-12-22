@@ -27,17 +27,22 @@ public final class DeepLightingInstaller {
     private DeepLightingInstaller() {}
 
     public static synchronized void install(World world) {
-        AkashicBellow.LOG.debug("Deep lighting install requested for {} (minY {})", world, BellowAPI.getMinY(world));
-        if (BellowAPI.getMinY(world) >= 0) return;
+        AkashicBellow.LOG.debug(
+            "Deep lighting install requested for {} (Y {}..{})",
+            world,
+            BellowAPI.getMinY(world),
+            BellowAPI.getMaxY(world) - 1);
+        if (!BellowAPI.isExtended(world)) return;
         try {
             if (worldEngine == null) {
                 worldEngine = fieldOfType(World.class, LightingEngine.class);
                 chunkEngine = fieldOfType(Chunk.class, ILightingEngine.class);
             }
             Object current = worldEngine.get(world);
-            // the engine fixes its range when built: a client world told a different floor later gets a new one
+            // the engine fixes its range when built: a client world told different bounds later gets a new one
             if (current instanceof DeepPhosphorEngine
-                && ((DeepPhosphorEngine) current).minY() == BellowAPI.getMinY(world)) return;
+                && ((DeepPhosphorEngine) current).minY() == BellowAPI.getMinY(world)
+                && ((DeepPhosphorEngine) current).maxY() == BellowAPI.getMaxY(world)) return;
             if (current instanceof ILightingEngine) ((ILightingEngine) current).processLightUpdates();
             worldEngine.set(world, new DeepPhosphorEngine(world));
             for (Chunk chunk : loadedChunks(world.getChunkProvider())) chunkEngine.set(chunk, null);

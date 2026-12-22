@@ -18,7 +18,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 /**
  * Vanilla terrain renderer: the vertical grid of {@link net.minecraft.client.renderer.WorldRenderer}s becomes
- * {@code 16 + N} sections tall, starting at the floor of the world. Renderer {@code j} covers
+ * as tall as the world, starting at its floor. Renderer {@code j} covers
  * {@code [minY + 16j, minY + 16j + 16)}. Not applied when Angelica (Celeritas) replaces terrain rendering.
  */
 @Mixin(value = RenderGlobal.class, priority = 1100)
@@ -34,18 +34,18 @@ public abstract class MixinRenderGlobal_Deep {
     /**
      * The constructor reserves display lists and occlusion queries for {@code 34 * 34 * 16} renderers, before any world
      * (and floor) is known; the taller grid indexes past them (IndexOutOfBounds on the query buffer at high render
-     * distances, overwritten display lists without occlusion). Reserve for the deepest floor: these are only GL names.
+     * distances, overwritten display lists without occlusion). Reserve for the tallest world: these are only GL names.
      */
     @ModifyConstant(method = "<init>", constant = @Constant(intValue = 16), require = 1, allow = 1)
     private int bellow$reserveDeepRows(int sixteen) {
-        return sixteen + DeepConstants.MAX_DEEP_SECTIONS;
+        return sixteen + DeepConstants.outerSlots();
     }
 
     @Definition(id = "renderChunksTall", field = "Lnet/minecraft/client/renderer/RenderGlobal;renderChunksTall:I")
     @Expression("this.renderChunksTall = @(16)")
     @ModifyExpressionValue(method = "loadRenderers()V", at = @At("MIXINEXTRAS:EXPRESSION"), require = 1, allow = 1)
     private int bellow$tallerGrid(int sixteen) {
-        return sixteen + (-this.bellow$floor() >> 4);
+        return this.theWorld == null ? sixteen : BellowAPI.getMaxY(this.theWorld) - this.bellow$floor() >> 4;
     }
 
     @ModifyArg(

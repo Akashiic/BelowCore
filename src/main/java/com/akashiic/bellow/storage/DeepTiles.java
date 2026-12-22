@@ -8,16 +8,19 @@ import com.akashiic.bellow.AkashicBellow;
 import com.akashiic.bellow.api.BellowAPI;
 
 /**
- * Keeps tile entities below Y 0 out of the vanilla {@code Level.TileEntities} list on disk, and keeps what this session
+ * Keeps tile entities below Y 0 or above Y 255 out of the vanilla {@code Level.TileEntities} list on disk, and keeps
+ * what this session
  * cannot load (below the current floor, or in deep data of a newer format) dormant instead of discarding it.
  * <p>
- * Vanilla (and ChunkAPI) write every tile entity of the chunk into that list. Loading one with {@code y < 0} without
- * the mod indexes {@code storageArrays[-1]} (or trips Hodgepodge's coordinate check) and crashes the chunk load, so a
+ * Vanilla (and ChunkAPI) write every tile entity of the chunk into that list. Loading one of these without
+ * the mod indexes {@code storageArrays} out of range (or trips Hodgepodge's coordinate check) and crashes the chunk
+ * load, so a
  * world could not be opened after uninstalling. On save they move to {@code Level.AkashicBellowDeepTiles}, which only
  * this mod reads; on load they are merged back before Forge creates the tile entities. Chunks saved by older versions
  * (deep entries still in the vanilla list) load unchanged and are converted on their next save.
  * <p>
- * Tile entities and entities below the floor the world resolves to now (a lost floor lock, a world moved between
+ * Tile entities outside the bounds and entities below the floor the world resolves to now (a lost floor lock, a world
+ * moved between
  * servers) would crash the chunk load (Hodgepodge's coordinate check) or vanish (no block to sit in, void below);
  * they are held on the chunk ({@link IDormantData}) and written back unchanged on save.
  */
@@ -35,12 +38,12 @@ public final class DeepTiles {
     public static void strip(Chunk chunk, NBTTagCompound root) {
         NBTTagCompound level = root.getCompoundTag("Level");
         IDormantData dormant = (IDormantData) chunk;
-        if (BellowAPI.hasDeepLayers(chunk.worldObj) && level.hasKey("TileEntities", 9)) {
+        if (BellowAPI.isExtended(chunk.worldObj) && level.hasKey("TileEntities", 9)) {
             NBTTagList all = level.getTagList("TileEntities", 10);
             NBTTagList keep = null, deep = null;
             for (int i = 0; i < all.tagCount(); i++) {
                 NBTTagCompound te = all.getCompoundTagAt(i);
-                if (te.getInteger("y") < 0) {
+                if (te.getInteger("y") < 0 || te.getInteger("y") > 255) {
                     if (deep == null) {
                         deep = new NBTTagList();
                         keep = new NBTTagList();
@@ -73,12 +76,16 @@ public final class DeepTiles {
      * still queued, it is the very compound the file IO thread is writing.
      */
     public static NBTTagCompound restore(NBTTagCompound level, Chunk chunk) {
-        // below this, nothing may load: the floor, or Y 0 for deep data this version cannot read
-        int threshold = DeepDataManager.isNewer(chunk) ? 0 : BellowAPI.getMinY(chunk.worldObj);
+        // outside these, nothing may load: the bounds, or Y 0..255 for deep data this version cannot read
+        boolean newer = DeepDataManager.isNewer(chunk);
+        int threshold = newer ? 0 : BellowAPI.getMinY(chunk.worldObj);
+        int ceiling = newer ? 256 : BellowAPI.getMaxY(chunk.worldObj);
         NBTTagList vanilla = level.getTagList("TileEntities", 10);
         NBTTagList entities = level.getTagList("Entities", 10);
         boolean deepKey = level.hasKey(KEY, 9), dormantKey = level.hasKey(KEY_ENTITIES, 9);
-        if (!deepKey && !dormantKey && !anyTileBelow(vanilla, threshold) && !anyEntityBelow(entities, threshold)) {
+        if (!deepKey && !dormantKey
+            && !anyTileOutside(vanilla, threshold, ceiling)
+            && !anyEntityBelow(entities, threshold)) {
             return level;
         }
 
@@ -89,13 +96,13 @@ public final class DeepTiles {
         NBTTagList tiles = new NBTTagList(), dormantTiles = new NBTTagList();
         for (int i = 0; i < vanilla.tagCount(); i++) {
             NBTTagCompound te = vanilla.getCompoundTagAt(i);
-            (te.getInteger("y") < threshold ? dormantTiles : tiles).appendTag(te);
+            (outside(te, threshold, ceiling) ? dormantTiles : tiles).appendTag(te);
         }
         NBTTagList deep = level.getTagList(KEY, 10);
         for (int i = 0; i < deep.tagCount(); i++) {
             NBTTagCompound te = (NBTTagCompound) deep.getCompoundTagAt(i)
                 .copy();
-            if (te.getInteger("y") < threshold) {
+            if (outside(te, threshold, ceiling)) {
                 dormantTiles.appendTag(te);
                 continue;
             }
@@ -117,20 +124,25 @@ public final class DeepTiles {
         if (any && !warnedDormant) {
             warnedDormant = true;
             AkashicBellow.LOG.warn(
-                "Chunk [{}, {}] holds {} tile entities and {} entities below Y {} (saved under a deeper floor, or by a"
+                "Chunk [{}, {}] holds {} tile entities and {} entities outside Y {}..{} (saved under other bounds, or by a"
                     + " newer format); they are kept unchanged on disk but not loaded. Further chunks are not reported.",
                 chunk.xPosition,
                 chunk.zPosition,
                 dormantTiles.tagCount(),
                 dormantEntities.tagCount(),
-                threshold);
+                threshold,
+                ceiling - 1);
         }
         return copy;
     }
 
-    private static boolean anyTileBelow(NBTTagList tiles, int threshold) {
-        for (int i = 0; i < tiles.tagCount(); i++) if (tiles.getCompoundTagAt(i)
-            .getInteger("y") < threshold) return true;
+    private static boolean outside(NBTTagCompound te, int floor, int ceiling) {
+        int y = te.getInteger("y");
+        return y < floor || y >= ceiling;
+    }
+
+    private static boolean anyTileOutside(NBTTagList tiles, int floor, int ceiling) {
+        for (int i = 0; i < tiles.tagCount(); i++) if (outside(tiles.getCompoundTagAt(i), floor, ceiling)) return true;
         return false;
     }
 

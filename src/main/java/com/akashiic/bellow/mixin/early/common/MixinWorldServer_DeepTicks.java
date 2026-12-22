@@ -20,11 +20,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.akashiic.bellow.api.BellowAPI;
-import com.akashiic.bellow.api.DeepConstants;
 import com.akashiic.bellow.api.IDeepChunk;
 
 /**
- * Random ticks for deep sections. Vanilla only walks {@code chunk.getBlockStorageArray()}; this runs the same
+ * Random ticks for the sections below Y 0 and above Y 255. Vanilla only walks {@code chunk.getBlockStorageArray()};
+ * this runs the same
  * algorithm (3 picks per section, or the {@code randomTickSpeed} game rule when a mod such as Et Futurum adds it) over
  * the deep sections of the same active chunk set.
  */
@@ -46,8 +46,8 @@ public abstract class MixinWorldServer_DeepTicks extends World {
         require = 1,
         allow = 1)
     private void bellow$tickDeepSections(CallbackInfo ci) {
-        int floor = BellowAPI.getMinY(this);
-        if (floor >= 0) return;
+        int floor = BellowAPI.getMinY(this), ceiling = BellowAPI.getMaxY(this);
+        if (floor >= 0 && ceiling <= 256) return;
         int picks = 3;
         if (this.getGameRules()
             .hasRule("randomTickSpeed")) {
@@ -61,7 +61,6 @@ public abstract class MixinWorldServer_DeepTicks extends World {
             }
             if (picks <= 0) return;
         }
-        int firstSlot = (floor >> 4) + DeepConstants.MAX_DEEP_SECTIONS;
         @SuppressWarnings("unchecked")
         Set<ChunkCoordIntPair> active = (Set<ChunkCoordIntPair>) this.activeChunkSet;
         for (ChunkCoordIntPair pos : active) {
@@ -71,9 +70,10 @@ public abstract class MixinWorldServer_DeepTicks extends World {
             if (deep == null) continue;
             int baseX = pos.chunkXPos << 4;
             int baseZ = pos.chunkZPos << 4;
-            for (int slot = firstSlot; slot < deep.length; slot++) {
+            for (int slot = 0; slot < deep.length; slot++) {
                 ExtendedBlockStorage ebs = deep[slot];
                 if (ebs == null || !ebs.getNeedsRandomTick()) continue;
+                if (ebs.getYLocation() < floor || ebs.getYLocation() >= ceiling) continue; // dormant
                 for (int i = 0; i < picks; i++) {
                     this.bellow$lcg = this.bellow$lcg * 3 + 1013904223;
                     int r = this.bellow$lcg >> 2;

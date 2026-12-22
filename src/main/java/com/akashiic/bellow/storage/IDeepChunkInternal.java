@@ -10,7 +10,7 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
  */
 public interface IDeepChunkInternal {
 
-    /** Never null; allocates on first call. Includes the dormant slots below the floor. */
+    /** Never null; allocates on first call. Includes the dormant slots outside the world. */
     ExtendedBlockStorage[] bellow$getDeepSections();
 
     void bellow$setDeepSections(ExtendedBlockStorage[] sections);
@@ -40,6 +40,27 @@ public interface IDeepChunkInternal {
     boolean bellow$isLightPending();
 
     void bellow$setLightPending(boolean pending);
+
+    /**
+     * The columns of this chunk that are open to the sky below Y 0 were looked for. False for chunks saved by versions
+     * where direct sun light stopped at Y 0.
+     */
+    boolean bellow$isSkyChecked();
+
+    void bellow$setSkyChecked(boolean checked);
+
+    /** Sun light outside Y 0..255 is due: it is given once the neighbours are loaded ({@code SkyStage}). */
+    boolean bellow$isSkyPending();
+
+    void bellow$setSkyPending(boolean pending);
+
+    /**
+     * True height of each column ({@code z << 4 | x}), from the floor to the ceiling of the world, or null until
+     * something asks for it; see {@link com.akashiic.bellow.world.SkyHeights}.
+     */
+    int[] bellow$peekHeights();
+
+    void bellow$setHeights(int[] heights);
 
     /**
      * Per-generator records ({@code id -> compound}), null when the chunk has none. Records of generators that are not

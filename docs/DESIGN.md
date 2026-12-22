@@ -1,6 +1,6 @@
 # Akashic Bellow — Arquitetura
 
-> Backport das camadas negativas (Y < 0) para Minecraft 1.7.10 (Forge 10.13.4.1614),
+> Backport da altura do mundo da 1.18+ (Y −64..319: camadas negativas e teto alto) para Minecraft 1.7.10 (Forge 10.13.4.1614),
 > desenhado para conviver com um modpack pesado (TEOF 4.1: Crucible, ChunkAPI, EndlessIDs,
 > ArchaicFix/Phosphor, Hodgepodge, Angelica/Celeritas, Et Futurum Requiem).
 
@@ -12,20 +12,23 @@ luz, pacotes ou renderização passa a ver um mundo com outra forma. O históric
 mostra exatamente isso: corrigir GC de colunas, pacotes JoinGame/Respawn, rastreadores do Angelica,
 sessões Bukkit, regeneração de cubos dentro de chunks vanilla… e ainda sobra comportamento aberto.
 
-O objetivo aqui é menor e por isso pode ser mais seguro: **um piso fixo** (`minY`, padrão −64, até −512),
-teto vanilla (256) intocado, e **nenhuma mudança no caminho Y ≥ 0**.
+O objetivo aqui é menor e por isso pode ser mais seguro: **um piso fixo** (`minY`, padrão −64, até −512), **um teto
+fixo** (`maxY`, 320 como na 1.18+, ou 256), e a coluna vanilla (Y 0..255) com o mesmo formato de sempre. O que o
+sistema de altura deve fazer é o que o Minecraft moderno faz; as diferenças e os motivos estão em §12.
 
 ## 2. Princípio central: *Deep Path Isolation*
 
 1. A coluna vanilla (`Chunk.storageArrays`, 16 seções, índices 0..15) **não muda de tamanho nem de significado**.
    Centenas de mods fazem `getBlockStorageArray()[y >> 4]` e iteram 0..15 — todos continuam corretos;
    eles apenas não enxergam o subsolo profundo (degradação graciosa, nunca corrupção).
-2. As seções profundas ficam num array separado por chunk com 32 posições fixas:
-   `slot = (y >> 4) + 32` para `y ∈ [−512, −1]` (`DeepConstants.slot`). Leituras respeitam o piso do mundo.
-   São `ExtendedBlockStorage` reais, então EndlessIDs (que estende a EBS via mixin) funciona nelas sem código extra.
-3. Os pontos de entrada com Y são desviados **somente quando `minY ≤ y < 0`**:
+2. As seções de fora de Y 0..255 ficam num array separado por chunk com 36 posições fixas (`DeepConstants.outerSlot`):
+   0..31 para `y ∈ [−512, −1]` (`slot = (y >> 4) + 32`) e 32..35 para `y ∈ [256, 319]`. Leituras respeitam o piso e o
+   teto do mundo. São `ExtendedBlockStorage` reais, então EndlessIDs (que estende a EBS via mixin) funciona nelas sem
+   código extra. Uma seção acima de 255 só existe onde há blocos (ou luz a guardar): sem construções lá, não custa RAM.
+3. Os pontos de entrada com Y são desviados **somente quando `minY ≤ y < 0` ou `256 ≤ y < maxY`**:
    * `World`/`ChunkCache`: a guarda vanilla `y < 0` / `y >= 0` é reescrita por expressão (MixinExtras
-     `@ModifyExpressionValue` + `@Expression`) para `y < minY`. Abaixo do piso o comportamento é o vanilla.
+     `@ModifyExpressionValue` + `@Expression`) para `y < minY`, e a de cima (o literal 256 ou 255) para `maxY`. Fora do
+     mundo o comportamento é o vanilla.
    * `Chunk`: o acesso `storageArrays[y >> 4]` é redirecionado (`@Redirect` de `array=get`) para o array profundo
      quando `y < 0`. Seções profundas são criadas antes da escrita por um inject no HEAD (`ensureDeepSection`),
      e não por redirecionar o `array=set` (o idioma `DUP_X2` do javac produzia `VerifyError`).
@@ -33,9 +36,13 @@ teto vanilla (256) intocado, e **nenhuma mudança no caminho Y ≥ 0**.
    O método original (ou o `@Overwrite` de outro mod) roda intocado para Y ≥ 0.
 4. Todo ponto de injeção é `require = 1` (vários com `allow = 1`): se uma versão diferente de um mod mudar o alvo,
    o jogo **falha no boot** — nunca roda silenciosamente corrompendo o mundo.
-5. Invariante: **o heightmap nunca fica negativo**. Céu nunca "enxerga" Y < 0 por heightmap; a luz do céu entra
-   no subsolo só por propagação (BFS). Custo: um poço aberto até Y −30 recebe luz decaindo 1/bloco a partir de Y 0
-   em vez de 15 cheio. Benefício: zero risco para mods que usam heightmap como índice ou laço `y > 0`.
+5. **Altura das colunas em dois mapas.** `Chunk.heightMap` é público e muitos mods o usam como índice ou laço
+   `y > 0`: ele fica sempre em 0..256. A altura verdadeira (`minY..maxY`) mora num segundo mapa por chunk
+   (`SkyHeights`), e é ela que respondem `getHeightValue`, `canBlockSeeTheSky`, `getPrecipitationHeight` e
+   `getTopSolidOrLiquidBlock`. Um poço aberto até −60 tem altura −60, recebe sol 15 até o fundo, chuva e beacon.
+   O segundo mapa não é salvo: sai dos blocos na primeira consulta.
+6. `World.getHeight()` e `ChunkCache.getHeight()` continuam 256: mods os usam para dimensionar arrays e laços sobre as
+   16 seções. Cada lugar do jogo que os usava como teto de verdade tem o seu mixin (`Ceiling`).
 
 ## 3. Persistência
 
@@ -65,7 +72,12 @@ teto vanilla (256) intocado, e **nenhuma mudança no caminho Y ≥ 0**.
   sai da lista `dimensions` continua com o seu piso (com aviso no log): voltar ao piso 0 apagaria TEs e entidades
   profundas no próximo save. Arquivo corrompido → o servidor recusa subir (melhor que adivinhar um piso e perder
   dados).
-* **Desinstalação**: vanilla/ChunkAPI ignoram as tags; o mundo carrega, perdendo o conteúdo abaixo de 0 (entidades
+* **Teto**: `maxY` também é gravado em `akashicbellow.dat` (mapa `Ceilings`). O mundo guarda o maior valor com que já foi
+  aberto: subir vale para mundos existentes (Y 256 em diante começa como ar), baixar não, para não perder construções.
+* **Formato 2**: só os chunks com seção acima de 255 levam `V: 2` (`Y` 16..19 na lista `Sections`); os outros continuam
+  `V: 1` e uma versão anterior os lê. `S` (byte) diz que a luz do sol de fora de Y 0..255 já foi procurada nesse chunk;
+  chunk sem a chave vem de uma versão em que o sol parava em Y 0 e recebe a luz depois de carregar (§7).
+* **Desinstalação**: vanilla/ChunkAPI ignoram as tags; o mundo carrega, perdendo o que há fora de Y 0..255 (entidades
   que estavam lá caem no vazio). A bedrock legada que foi substituída (ver §5) não volta.
 
 ## 4. Rede
@@ -74,9 +86,9 @@ teto vanilla (256) intocado, e **nenhuma mudança no caminho Y ≥ 0**.
   `@NetworkCheckHandler` (desde a beta.5) faz o cliente recusar também um servidor sem o mod, que o FML aceitava por
   padrão (`side == SERVER`) e que derrubava o cliente no primeiro `S28PacketEffect` (Y com sinal em `short`).
 * `ChunkAPI PacketDataManager` (`akashicbellow:deep`) anexa as seções profundas a S21/S26:
-  `short minY, int slotMask, depois para cada bit: int len + bloco de DataRegistryImpl.writeToBufferCubic`
+  `short minY, long slotMask, depois para cada bit: int len + bloco de DataRegistryImpl.writeToBufferCubic`
   (os mesmos managers "cúbicos" do ChunkAPI/EndlessIDs). Pacote de descarregar e chunks sem dados profundos: vazio.
-* Mudanças de bloco em Y < 0 não entram no `PlayerInstance` vanilla (que empacota Y em 8 bits). Fila própria:
+* Mudanças de bloco em Y < 0 ou Y > 255 não entram no `PlayerInstance` vanilla (que empacota Y em 8 bits). Fila própria:
   < limiar de agrupamento (Forge `clumpingThreshold`) → S23 individuais (o ChunkAPI já serializa a posição do S23
   num `long` com Y de 12 bits com sinal); ≥ limiar → S21 parcial só com as seções profundas tocadas, mais os
   pacotes de descrição das TileEntities.
@@ -84,7 +96,7 @@ teto vanilla (256) intocado, e **nenhuma mudança no caminho Y ≥ 0**.
   `C07PacketPlayerDigging`, `C08PacketPlayerBlockPlacement`, `S28PacketEffect`, `S0APacketUseBed`.
   Auditados e já seguros: S23 (ChunkAPI), S24/S35/S33/C12 (`short`), S25/S29/S36/S0E/S10 (`int`),
   S27 (deslocamentos relativos). S22 nunca é usado para Y < 0.
-* `DimensionInfoMessage` (canal `akashicbellow`) informa o `minY` da dimensão no login, troca de dimensão e respawn.
+* `DimensionInfoMessage` (canal `akashicbellow`) informa o `minY` e o `maxY` da dimensão no login, troca de dimensão e respawn.
   O handler FML roda na thread do netty, então só registra o valor; ele é aplicado no tick do cliente.
 * **Cliente**: ao receber seções profundas, as TileEntities delas são criadas na hora (como o Angelica faz para
   Y ≥ 0 no fim de `fillChunk`). O vanilla as criaria preguiçosamente, mas o meshing do Angelica lê um snapshot do
@@ -306,6 +318,21 @@ No núcleo ficam só as primitivas de veio (§5).
   são marcadas para a luz do céu (`relightSkylightColumn`), que é 0 abaixo de Y 0; a luz de bloco não usa flags em
   nenhuma altura (o motor só ignora vizinhos descarregados). O caso real, luz gerada cortada na borda do que estava
   carregado, é o que a etapa de luz resolve (5×5).
+* **Luz do sol fora de Y 0..255** (`SkyHeights`): as regras são as do vanilla com a altura verdadeira da coluna. Pôr ou
+  tirar um bloco relê a coluna e propaga para os lados, em qualquer altura (com o Phosphor, `DeepColumnLight`, porque o
+  mapa de colunas dele também só conhece 0..255). Um chunk novo, ou de um mundo de antes, cuja coluna aberta passa de
+  Y 0 fica com o sol pendente até os vizinhos estarem carregados e decorados; aí `DeepStages` faz a luz, no mesmo
+  orçamento por tick, e reenvia as seções. O self-test (`HeightProbe`) compara a luz de um chunk inteiro, do piso ao teto,
+  com um flood fill independente no 3×3: telhado em Y 300, poço até o piso, poço coberto e reaberto.
+* **Coluna que abre ou fecha, sem Phosphor** (`SunFlood`): uma passada que tira a luz e uma que espalha, no trecho
+  inteiro da coluna, como no moderno. O jeito da 1.7.10 (um `updateLightByType` por bloco do trecho e das quatro colunas
+  ao lado) deixa luz errada, porque cada atualização para a 17 blocos de onde começou, também para a luz que entra por
+  outra coluna do mesmo trecho; a atualização dessa outra coluna já se encontra certa e não espalha nada. Numa
+  simulação com copas de árvore e um telhado posto e tirado, a regra antiga errou em 27 de 30 mundos e a nova em 0 de 200.
+* **Seção nova em Y 0..255**: ao pôr o primeiro bloco de uma seção vazia, a 1.7.10 refaz a luz reta do chunk inteiro sem
+  tirar a que o bloco passou a barrar (manchas claras embaixo). Em mundos com camadas novas a seção é criada antes, com
+  sol só onde a coluna vê o céu, e o bloco segue o caminho normal. A leitura de luz numa seção vazia também passou a
+  olhar a coluna, em vez de responder sempre 15.
 * Detecção do Phosphor no coremod: classe do motor do ArchaicFix presente, Supernova ausente e
   `B:enablePhosphor` não desligado em `config/archaicfix.cfg`.
 
@@ -317,8 +344,10 @@ No núcleo ficam só as primitivas de veio (§5).
   mod está carregado) ajustam `AngelicaRenderSectionManager` (minSection, `isSectionVisuallyEmpty`),
   `getMinimumBuildHeight`, `ClonedChunkSection` (limite vertical e leitura da seção), o `WorldSlice` (seções
   profundas e piso da luz) e `CompatMathHelper.clampHeight`.
-* Neblina do vazio e partículas de profundidade deslocadas por `minY`. Como na 1.18, o céu escurece só nos 32
-  blocos acima do piso (no vanilla, de Y 32 a 0).
+* Sem neblina do vazio nem partículas de profundidade nos mundos estendidos: o jogo moderno não as tem. A cor do céu e
+  da neblina escurece só nos 32 blocos acima do piso (no vanilla 1.7.10, de Y 32 a 0).
+* Nuvens em Y 192 (`general.highClouds`), desenhadas antes ou depois do terreno conforme a câmera esteja acima delas.
+* O renderer vanilla tem uma linha de seções a mais por cada 16 blocos de altura do mundo, do piso ao teto.
 * Céu: abaixo do horizonte o `renderSky` desenha uma caixa preta sob a câmera até o fundo do mundo
   (`-(eyeY - 63 + 65)`, ou seja até Y −2). Abaixo disso a caixa ficava de cabeça para baixo e as paredes dela, a um
   bloco da câmera, cobriam o céu inteiro menos um quadradinho no zênite (medido: a −40 só 13% do centro da imagem
@@ -332,9 +361,15 @@ No núcleo ficam só as primitivas de veio (§5).
 | ChunkAPI 0.8.x | dono do NBT/pacotes | dependência obrigatória; managers próprios |
 | EndlessIDs | formato de EBS | seções profundas são EBS reais; serialização pelos managers |
 | ArchaicFix (Phosphor) | Y em 8 bits | `DeepPhosphorEngine` instalado por mundo |
+| DragonAPI | o coremod troca o corpo de `Chunk.canBlockSeeTheSky` (vira o `CanSeeSkyEvent`) e as chamadas de luz e chuva de `setBlock`; com `require` o servidor não subia | desvio opcional no `Chunk` e a resposta padrão do evento corrigida por `MixinCanSeeSkyEvent_Deep`; o bloqueio da chuva pergunta ao evento dele (`RainEvent`) |
+| DragonAPI: entidades de efeito | `InertEntity` tem cópia própria do vazio em Y −64 e `ParticleEntity` morre fora de 0..256: auroras, pulsos e luzes do ChromatiCraft sumiam | piso e teto do mundo (`MixinInertEntity_Deep`, `MixinParticleEntity_Deep`) |
+| ChromatiCraft, ReactorCraft: itens que não caem no vazio | cristal de dados, olho de ender nível 2 e lixo nuclear soltos abaixo de 0 eram puxados para Y 0, dentro da rocha (o olho saía voando) | o limite é o piso do mundo |
+| Aether, CoroUtil, Reliquary, Mekanism | paraquedas, blocos arremessados e o projétil do Kraken sumiam abaixo de 0; o projétil também acima de 256 e o balão estourava em 255 | piso e teto do mundo |
+| Hodgepodge: spawn | a otimização de spawn sorteia de 0 para cima; o mixin dela mudou de pacote na 2.8.10 | o sorteio dela passa a começar no piso (`MixinSpawnerAnimals_DeepHodgepodge`), reconhecida pelos dois nomes de classe (`EnvironmentDetector`) |
 | Hodgepodge | `MixinChunk` lança erro fatal para TileEntity em Y<0; remove a lista de chunks do cliente | mixin de TE com prioridade 900 resolve antes; instalador de luz tolera lista nula |
 | Angelica | min/max de seção fixos; TEs criadas só para Y≥0 | mixins tardios; TEs profundas criadas na recepção |
 | EFR | variantes deepslate dos minérios; deepslate na troca da bedrock legada | integração por reflexão (hospedeiros e `DeepslateOreRegistry` dos veios); camada EFR (Y 0..22) continua dele |
+| EFR: pistões (`betterPistons`) | reescreve o pistão com limites fixos em Y 0 e na altura do mundo; com o ar livre à frente nem confere: um pistão na última camada punha a cabeça fora do mundo e o Hodgepodge derrubava o servidor (também no teto 256 sem o BelowCore) | `MixinBlockPistonBase_EfrDeep` |
 | Crucible/Spigot | `activeChunkSet` limpo no fim de `func_147456_g` | ticks aleatórios profundos injetados depois da chamada a `super.func_147456_g()` |
 | Crucible: pistão | o corpo de `canExtend` vai para `canExtend_IntCB` (CraftBukkit devolve o tamanho do empurrão) | variante do mixin escolhida no coremod ao detectar o CraftBukkit |
 | Crucible: `PlayerManager` | `chunkWatcherWithPlayers` vira `ConcurrentLinkedQueue` | fila acessada por `IDeepPlayerManager`, com uma implementação para Forge e outra para Crucible |
@@ -368,17 +403,18 @@ agent, que não altera nenhum arquivo do servidor.
 | plugin | situação abaixo de 0 | caminho |
 |---|---|---|
 | GriefPreventionPlus 13.9 | claims 2D cortados na profundidade global `GriefPrevention.Claims.MaximumDepth` (0 no pack): nada abaixo de 0 é protegido. Os três usos do valor (proteção, baú do auto-claim, pontuação de investimento) só leem a configuração | configuração: `MaximumDepth: -64` (o piso) |
-| WorldEdit 6.1.9 | seleções limitadas a Y ≥ 0, `EditSession` recusa Y < 0, máscaras e navegação param em 0 | agent `AkashicBellow-WorldEdit-6.1.9-*-agent.jar` |
+| WorldEdit 6.1.9 | seleções limitadas a Y 0..255, `EditSession` recusa o resto, máscaras e navegação param em 0, `//regen` perdia tudo abaixo de 0 no chunk | agent `AkashicBellow-WorldEdit-6.1.9-*-agent.jar` |
 | WorldGuard 6.2 | as consultas usam o Y real (correto com o Y corrigido do CraftBukkit); regiões novas vêm das seleções do WorldEdit; as existentes que vão de 0 ao topo não cobrem a camada nova | agent do WorldEdit + `tools/wgdeep.py` para listar as regiões a estender |
 
 **Agent do WorldEdit** (`agent/`, build separado: `./gradlew -p agent build`). Entra na linha de comando como os
 outros agents do pack (`-javaagent:AkashicBellow-WorldEdit-6.1.9-<versão>-agent.jar`).
 
-* **Contrato com o mod**: no Crucible, o Bellow publica o piso de cada mundo como a propriedade de sistema
-  `akashicbellow.floor.<nome do mundo Bukkit>` (em `WorldEvent.Load`). O código injetado lê só essa propriedade
-  (`Integer.getInteger`), sem tocar em classes do mod, que o class loader do plugin não enxerga. Sem o mod, ou num
-  mundo sem camada profunda, a propriedade não existe e o WorldEdit mantém o piso 0.
-* **Tudo ou nada**: quando a primeira classe-alvo é definida, o agent calcula o SHA-256 de todas as 11 classes-alvo
+* **Contrato com o mod**: no Crucible, o Bellow publica os limites de cada mundo nas propriedades de sistema
+  `akashicbellow.floor.<nome do mundo Bukkit>` e `akashicbellow.ceiling.<nome>` (o Y mais alto, em
+  `WorldEvent.Load`). O código injetado lê só essas propriedades (`Integer.getInteger`), sem tocar em classes do mod,
+  que o class loader do plugin não enxerga. Sem o mod, ou num mundo sem camadas novas, elas não existem e o WorldEdit
+  mantém 0..255.
+* **Tudo ou nada**: quando a primeira classe-alvo é definida, o agent calcula o SHA-256 de todas as 12 classes-alvo
   dentro do jar de onde ela veio. Se qualquer uma diferir do WorldEdit 6.1.9, nenhuma é alterada (um WorldEdit meio
   corrigido selecionaria abaixo de 0 e depois recusaria editar ali). O patch do AkashicWE-EID só reescreve
   `BaseBlock`, que não é alvo, então os hashes valem para o jar já corrigido por ele.
@@ -392,14 +428,17 @@ outros agents do pack (`-javaagent:AkashicBellow-WorldEdit-6.1.9-<versão>-agent
   e mantém o bytecode original. As edições só trocam a constante 0 (ou 1) pelo piso, ou comparam com o piso em vez de
   com 0, sem novos desvios, de modo que os stack map frames continuam válidos. Pontos alterados:
   `DataValidatorExtent` (todo bloco escrito; piso lido uma vez por `EditSession`), `CuboidRegion` e
-  `Polygonal2DRegion` (limites da seleção), `AbstractWorld.getMinimumPoint` (cilindro e esfera),
+  `Polygonal2DRegion` (limites da seleção), `AbstractWorld.getMinimumPoint`/`getMaximumPoint` (cilindro e esfera),
+  `BukkitWorld.getMaxY` (o topo, que todas as outras classes consultam) e `BukkitWorld.regenerate`,
   `Polygonal2DSelection`/`CylinderSelection` (API Bukkit usada por outros plugins), `//chunk`, `//expand vert`,
   `//removebelow`, `//fill`, `//drain`, `//fixwater`/`//fixlava`, `//cyl`, o traço de mira (`/jumpto`, ferramentas)
   e a navegação (`/ascend`, `/descend`, `/ceil`, `/up`, `/unstuck`).
-* **Fora do escopo, de propósito**: `//regen` (copia Y 0..255), restauração de snapshots (seções Anvil 0..15) e os
-  laços de neve/grama/degelo, que descem a partir da superfície.
+* **`//regen`** copia o chunk, gera de novo e devolve o que está fora da seleção. A cópia ia de 0 a 255, então as
+  construções abaixo de 0 sumiam com a regeneração de qualquer seleção; agora vai do piso ao teto.
+* **Fora do escopo, de propósito**: restauração de snapshots (seções Anvil 0..15) e o fim dos laços de
+  neve/grama/degelo, que descem a partir da superfície.
 * **Testes**: `./gradlew -p agent test -Pbellow.weJar=<jar do WorldEdit> -Pbellow.serverJar=<server.jar>` aplica
-  o patch às 11 classes com a contagem de pontos esperada (também depois do remapeamento do Guava do Crucible), sobe
+  o patch às 12 classes com a contagem de pontos esperada (também depois do remapeamento do Guava do Crucible), sobe
   uma JVM com o agent para linkar todas
   (verificador de bytecode da JVM) e conferir seleção e validação no piso e abaixo dele, e confere que um jar com
   uma única classe diferente fica intocado.
@@ -836,12 +875,51 @@ contra a beta.7: bootstrap, full e reload PASS.
 O reenvio da seção 0 para jogadores não é exercitado aqui (o self-test do servidor não tem jogadores): o caminho é o
 do próprio Forge para muitas mudanças num tick, e o pacote é serializado no teste.
 
+### 10.9 Crucible com o pack completo (API 8, 2026-12-22)
+
+Cópia do servidor do TEOF 4.1 (Crucible, todos os mods e plugins menos BungeeGuard, DiscordSRV e CastleOfStone), sem
+rede, piso −128 e teto 320, `MaximumDepth: -128` no GriefPreventionPlus. O que o teste no pack achou e o Forge de
+desenvolvimento não mostrava:
+
+| achado | correção |
+|---|---|
+| o servidor não subia: o DragonAPI reescreve `canBlockSeeTheSky` | §9, `MixinCanSeeSkyEvent_Deep` |
+| nenhum spawn natural abaixo de 0 com o Hodgepodge 2.8.10 | §9, `EnvironmentDetector` |
+| blocos escuros ou claros demais embaixo de árvores depois de abrir ou fechar uma coluna | §7, `SunFlood` e seção nova |
+| mais 6 blocos escuros: `markBlocksDirtyVertical` roda `updateLightByType` em cada bloco do trecho antes de marcar, e a passada nova encontrava os vizinhos já acesos e parava | não é mais chamado antes do `SunFlood` |
+| `//regen` apagava o subsolo do chunk; WorldEdit parava em Y 255 | §9.1 |
+| efeitos do ChromatiCraft morriam abaixo de 0; uma varredura do bytecode de todos os jars (`posY` comparado com 0, 255, 256 ou −64) achou mais seis entidades e um item com limite próprio | §9; a sonda `EntityLimitProbe` roda em `compat` e `compatrecheck` |
+| `bench` contava lixo como memória: a linha de comando de produção desliga o `System.gc()` | `tools/crucibletest.sh` religa só nessa fase |
+
+Fora do BelowCore, o pack pode travar ao gerar floresta mágica: com `fixTreeGenWorldLeak=true`, o Salis Arcana zera o
+`worldObj` da árvore grande do Thaumcraft quando ela termina. Se a árvore gera o chunk vizinho no meio do caminho, o mesmo
+objeto roda aninhado, volta com o mundo nulo e `genTreeLayer` engole a exceção sem avançar o laço, para sempre. Contorno:
+`B:fixTreeGenWorldLeak=false` em `config/salisarcana/bugfixes.cfg`.
+
+Fases da `tools/crucibletest.sh` com o VitaGenesis gerando a camada:
+
+| fase | resultado |
+|---|---|
+| `full` sem outro gerador | PASS, 127 verificações |
+| `full` com o VitaGenesis | reprovam só 4 verificações que supõem o gerador de teste sozinho (câmaras escavadas que o VitaGenesis preenche) |
+| self-test do VitaGenesis (`bootstrap`, `full`, `reload`) | PASS |
+| `compat` | 4243 blocos com TileEntity e 759 entidades. A base de controle em Y 8 foi destruída pelas próprias máquinas e bichos da sonda (1149 perdas lá, 8 no fundo); as 8 do fundo, isoladas em `compatrecheck`, são idênticas nas duas alturas |
+| `compatverify` | PASS: 2313/2508 iguais depois de reabrir; 164 mudam também no controle; o resto se perde nas duas alturas (jarro de alma vazio do ThaumicHorizons, já descrito em §10) |
+| `chunkload` | PASS |
+
+Custo com o pack, 529 chunks novos (memória, geração, pacote e disco, por chunk): sem a camada, 98 KB, 23,7 ms, 9,9 KB e
+12,9 KB; com piso −128, teto 320 e VitaGenesis, 208 KB, 30,2 ms, 18,9 KB e 20,9 KB.
+
+O terreno gerado pelo pack em Y ≥ 0 já sai com luz errada em
+alguns blocos (mods que geram sem reacender); medido num mundo igual, há mais deles com o BelowCore desligado naquela
+dimensão (1793) do que ligado (764). O teste conta esses blocos, corrige e só então mede.
+
 ## 11. Riscos abertos (beta)
 
 * Crucible: o servidor de produção foi testado (§10), sem jogadores reais conectados; os plugins foram exercitados
   pelas suas APIs, não por comandos de jogador. Proteção abaixo de 0 exige o agent do WorldEdit na linha de comando,
   `MaximumDepth` no piso no GriefPreventionPlus e as regiões antigas do WorldGuard estendidas (§9.1).
-  `//regen` e restauração de snapshots continuam limitados a Y ≥ 0.
+  A restauração de snapshots do WorldEdit continua limitada a Y 0..255.
 * Memória (medida, §10): −64 custa +40 KB por chunk carregado (+46%); −512 custa +351 KB (5×). Com distância de
   visão 10 (441 chunks por jogador isolado) são ≈ +18 MB por jogador em −64 e ≈ +150 MB em −512, no servidor e no
   cliente. Recomendado: −64 (padrão) a −128; −512 só com RAM sobrando e poucos jogadores espalhados.
@@ -852,9 +930,6 @@ do próprio Forge para muitas mudanças num tick, e o pacote é serializado no t
   fixa 0..256: as LODs não incluem a camada profunda (invisível da superfície de qualquer forma).
 * A sonda testa comportamento de servidor. O visual de máquinas específicas no cliente (TESR) foi validado só pelo
   baú (mesmo caminho de renderização).
-* Limites vanilla que ficam como estão (o heightmap nunca desce abaixo de 0, §2): `canBlockSeeTheSky` é falso abaixo
-  de 0, então beacons abaixo de 0 não acendem e mortos-vivos não queimam num poço aberto; árvores e cogumelos
-  gigantes só crescem com `y >= 1`, cipós param de descer em Y 1; `/setspawn` e `/setworldspawn` aceitam Y 0..256.
 * Retrogen de minérios de outros mods que roda fora de `Chunk.populateChunk` (por exemplo a do CoFH, por tick) não
   passa pela guarda de §5 e pode deixar veios antigos abaixo de 0. No Crucible, os ticks aleatórios profundos usam o
   `growthOdds` do Spigot deixado pelo último chunk processado e também tocam chunks na fila de descarregar (o Forge faz
@@ -889,3 +964,32 @@ do próprio Forge para muitas mudanças num tick, e o pacote é serializado no t
   não sobe (o mundo acima de 0 não é tocado).
 * Modo estrito: escrita pelo `World` de um ouvinte de `ChunkEvent.Load` de outro mod, num chunk que o gerador fez
   carregar, conta como violação do gerador (é só para teste).
+
+## 12. Regra canônica: igual ao Minecraft moderno
+
+O sistema de altura segue o Minecraft Java moderno. A referência é o código da 1.21.1 (conferido também na 1.18.2, com
+os mapeamentos oficiais), não a memória de ninguém. Uma diferença só fica se tiver um motivo escrito aqui.
+
+**Igual**: Y −64..319 (blocos), leitura fora do mundo é ar e escrita é recusada; vazio 64 abaixo do piso; sol, chuva e
+"vê o céu" pela coluna inteira; altura de coluna do piso ao teto; spawn sorteado do piso à superfície; mensagem de
+limite de construção com 319; porta até 318; pistão anda na horizontal na camada mais baixa e nunca para fora; árvores,
+cogumelos e trepadeiras do piso ao teto; beacon e Wither no fundo; mapas, `/setworldspawn`, `/spawnpoint` e
+`/spreadplayers`; nuvens em 192; sem neblina do vazio.
+
+**Diferente, com motivo**:
+
+| o quê | aqui | moderno | motivo |
+|---|---|---|---|
+| `World.getHeight()`, `Chunk.heightMap` | 256; 0..256 | altura do mundo | mods usam como tamanho de array e índice (§2) |
+| Geração em Y 256..319 | nada é gerado | montanhas passam de 256 | o terreno de Y ≥ 0 é do gerador 1.7.10; a API não escreve ali |
+| População de mods 1.7.10 | não escreve fora de Y 0..255 | não se aplica | contam com o limite antigo (§5) |
+| "Vê o céu" | acima do bloco opaco mais alto | luz do sol 15 | regra da 1.7.10; só difere em blocos translúcidos |
+| Monstros com luz de bloco | até 7, como na 1.7.10 | só com luz de bloco 0 | muda o jogo na superfície: decisão do dono do servidor |
+| Linha de neve por altitude | regra da 1.7.10 | começa em Y 80 | muda biomas de Y ≥ 0 já gerados |
+| Bukkit `World.getMaxHeight()` | 256 | 320 | plugins dimensionam cópias de chunk por ele |
+| Estalactite que cai (EFR) | vira item após 5 s abaixo de Y 1 | só no fundo do mundo | limite fixo do EFR, sem perda de item |
+
+Mixins de mecânicas secundárias (portas, plantas, comandos, mapa…) usam `require = 0`: se outro mod trocar aquele
+método, a mecânica volta ao limite antigo em vez de o servidor não subir. O self-test cobre porta, árvore, pistão,
+beacon e `/setworldspawn`; com `-Dmixin.debug.countInjections=true` o boot acusa um que não encontrou o alvo. O
+armazenamento, a luz e a rede continuam `require = 1`.

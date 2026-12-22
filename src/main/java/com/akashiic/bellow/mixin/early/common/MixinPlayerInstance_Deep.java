@@ -27,7 +27,8 @@ import com.akashiic.bellow.net.IDeepPlayerInstance;
 import com.akashiic.bellow.net.IDeepPlayerManager;
 
 /**
- * Keeps block changes below Y 0 out of the vanilla short-packed change list and flushes them with the regular chunk
+ * Keeps block changes below Y 0 or above Y 255 out of the vanilla short-packed change list and flushes them with the
+ * regular chunk
  * update of the player manager.
  */
 @Mixin(targets = "net.minecraft.server.management.PlayerManager$PlayerInstance", priority = 1100)
@@ -59,10 +60,10 @@ public abstract class MixinPlayerInstance_Deep implements IDeepPlayerInstance, D
 
     @Inject(method = "flagChunkForUpdate(III)V", at = @At("HEAD"), cancellable = true, require = 1)
     private void bellow$flagDeep(int localX, int y, int localZ, CallbackInfo ci) {
-        if (y >= 0) return;
+        if (y >= 0 && y < 256) return;
         ci.cancel();
         WorldServer world = this.this$0.getWorldServer();
-        if (y < BellowAPI.getMinY(world)) return;
+        if (y < BellowAPI.getMinY(world) || y >= BellowAPI.getMaxY(world)) return;
         DeepChanges changes = this.bellow$changes;
         if (changes == null) changes = this.bellow$changes = new DeepChanges();
         if (changes.isEmpty() && this.numberOfTilesToUpdate == 0) {
@@ -101,14 +102,14 @@ public abstract class MixinPlayerInstance_Deep implements IDeepPlayerInstance, D
     }
 
     @Override
-    public void bellow$resendDeep(int slotMask) {
+    public void bellow$resendDeep(long slotMask) {
         WorldServer world = this.this$0.getWorldServer();
         Chunk chunk = world.getChunkFromChunkCoords(this.chunkLocation.chunkXPos, this.chunkLocation.chunkZPos);
         this.sendToAllPlayersWatchingChunk(DeepNet.deepOnlyPacket(chunk, slotMask));
         // the client recreates these tile entities from the blocks; their state (spawner mob, sign text) follows
         for (Object o : chunk.chunkTileEntityMap.values()) {
             TileEntity te = (TileEntity) o;
-            if (te.yCoord >= 0 || te.isInvalid() || (slotMask & DeepConstants.slotBit(te.yCoord >> 4)) == 0) continue;
+            if (te.isInvalid() || (slotMask & DeepConstants.outerBit(te.yCoord >> 4)) == 0) continue;
             Packet description = te.getDescriptionPacket();
             if (description != null) this.sendToAllPlayersWatchingChunk(description);
         }

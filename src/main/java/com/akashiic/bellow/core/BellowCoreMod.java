@@ -72,27 +72,48 @@ public class BellowCoreMod implements IFMLLoadingPlugin, IEarlyMixinLoader {
         mixins.add("common.MixinBlockPistonBase_Deep");
         mixins.add(
             Compat.crucible ? "common.MixinBlockPistonCanExtend_Crucible" : "common.MixinBlockPistonCanExtend_Forge");
+        mixins.add("common.MixinBlockPistonBase_EfrDeep");
         mixins.add("common.MixinBlockPlants_Deep");
         mixins.add("common.MixinPathFinder_Deep");
+        mixins.add("common.MixinPathNavigate_Deep");
+        mixins.add("common.MixinEntityBat_Deep");
         mixins.add("common.MixinSpawnerAnimals_Deep");
+        if (EnvironmentDetector.isHodgepodgeSpawnerActive()) mixins.add("common.MixinSpawnerAnimals_DeepHodgepodge");
         mixins.add("common.MixinBlockPortalSize_Deep");
         mixins.add(Compat.crucible ? "crucible.MixinTeleporter_DeepCrucible" : "common.MixinTeleporter_Deep");
         mixins.add("common.MixinEntityEnderman_Deep");
         mixins.add("common.MixinBlockPortal_DeepSpawn");
         mixins.add("common.MixinBlockDragonEgg_Deep");
         mixins.add("common.MixinBlockFluidFinite_Deep");
+        mixins.add("common.MixinNetHandlerPlayServer_BuildLimit");
+        mixins.add("common.MixinItemBlock_Ceiling");
+        mixins.add("common.MixinBlockDoor_Ceiling");
+        mixins.add("common.MixinTileEntityBeacon_Deep");
+        mixins.add("common.MixinBlockVine_Deep");
+        mixins.add("common.MixinBlockSkull_Deep");
+        mixins.add("common.MixinItemMap_Deep");
+        mixins.add("common.MixinCommandSetSpawnpoint_Deep");
+        mixins.add("common.MixinCommandSetDefaultSpawnpoint_Deep");
+        mixins.add("common.MixinSpreadPlayersPosition_Deep");
+        mixins.add("common.MixinWorldGenTrees_Deep");
+        mixins.add("common.MixinWorldGenHugeTrees_Deep");
 
         if (FMLLaunchHandler.side()
             .isClient()) {
             mixins.add("client.MixinWorld_DeepClient");
+            mixins.add("client.MixinEntity_DeepClient");
+            mixins.add("client.MixinEntityLivingBase_DeepClient");
+            mixins.add("client.MixinChunk_DeepClient");
             mixins.add("client.MixinChunkCache_DeepClient");
             mixins.add("client.MixinEntityRenderer_DeepFog");
             mixins.add("client.MixinWorldClient_DeepParticles");
             mixins.add("client.MixinWorldClient_DeepUnload");
             mixins.add("client.MixinRenderGlobal_DeepSky");
+            mixins.add("client.MixinWorldProvider_CloudHeight");
             // Angelica (Celeritas) replaces terrain rendering; it gets its own late compat mixins.
             if (!EnvironmentDetector.classExists("com.gtnewhorizons.angelica.AngelicaMod")) {
                 mixins.add("client.MixinRenderGlobal_Deep");
+                mixins.add("client.MixinEntityRenderer_CloudOrder");
             }
         }
         return mixins;
