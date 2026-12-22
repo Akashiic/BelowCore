@@ -21,6 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.akashiic.bellow.api.DeepConstants;
 import com.akashiic.bellow.api.IDeepChunk;
 import com.akashiic.bellow.api.IDeepWorld;
+import com.akashiic.bellow.core.Compat;
 import com.akashiic.bellow.storage.DeepDataManager;
 import com.akashiic.bellow.storage.IDeepChunkInternal;
 import com.akashiic.bellow.storage.IDormantData;
@@ -42,6 +43,9 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
 
     @Shadow
     public World worldObj;
+
+    @Shadow
+    private ExtendedBlockStorage[] storageArrays;
 
     @Unique
     private ExtendedBlockStorage[] bellow$deep;
@@ -293,7 +297,9 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
         require = 1)
     private void bellow$prepareForBlock(int x, int y, int z, Block block, int meta,
         CallbackInfoReturnable<Boolean> cir) {
-        if ((y & ~255) != 0 && block != Blocks.air && !this.bellow$ensureOuterSection(y)) cir.setReturnValue(false);
+        if (block == Blocks.air) return;
+        if ((y & ~255) == 0) this.bellow$ensureInnerSection(y);
+        else if (!this.bellow$ensureOuterSection(y)) cir.setReturnValue(false);
     }
 
     @Inject(
@@ -302,20 +308,39 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
         cancellable = true,
         require = 1)
     private void bellow$prepareForLight(EnumSkyBlock type, int x, int y, int z, int value, CallbackInfo ci) {
-        if ((y & ~255) != 0 && !this.bellow$ensureOuterSection(y)) ci.cancel();
+        if ((y & ~255) == 0) this.bellow$ensureInnerSection(y);
+        else if (!this.bellow$ensureOuterSection(y)) ci.cancel();
     }
 
     /**
-     * Vanilla answers a missing section with full sky light, right for the empty air above the terrain. A missing outer
-     * section may be under a roof: it has sky light only where its column sees the sky.
+     * Vanilla answers a missing section with full sky light, right for the empty air above the terrain. In a taller
+     * world it may be under a roof: it has sky light only where its column sees the sky.
      */
     @Inject(method = "getBlockLightValue(IIII)I", at = @At("HEAD"), cancellable = true, require = 1)
     private void bellow$lightWithoutSection(int x, int y, int z, int skylightSubtracted,
         CallbackInfoReturnable<Integer> cir) {
-        if ((y & ~255) == 0 || this.bellow$outerGet(y >> 4) != null) return;
+        if (this.bellow$sectionAt(y >> 4) != null || (y & ~255) == 0 && !SkyHeights.applies(this.worldObj)) return;
         cir.setReturnValue(
             !this.worldObj.provider.hasNoSky && this.canBlockSeeTheSky(x, y, z) ? Math.max(0, 15 - skylightSubtracted)
                 : 0);
+    }
+
+    /**
+     * For a missing section of Y 0..255 vanilla runs {@code generateSkylightMap}: heights and straight light of the
+     * whole chunk again, without taking away the light that a block placed there now keeps out (bright spots under it).
+     * With the section already there it takes the other branch, which relights the column. Phosphor has its own way.
+     */
+    @Unique
+    private void bellow$ensureInnerSection(int y) {
+        if (this.storageArrays[y >> 4] != null || Compat.phosphor || !SkyHeights.applies(this.worldObj)) return;
+        ExtendedBlockStorage ebs = new ExtendedBlockStorage(y >> 4 << 4, !this.worldObj.provider.hasNoSky);
+        SkyHeights.lightNewSection((Chunk) (Object) this, ebs);
+        this.storageArrays[y >> 4] = ebs;
+    }
+
+    @Unique
+    private ExtendedBlockStorage bellow$sectionAt(int sectionY) {
+        return (sectionY & ~15) == 0 ? this.storageArrays[sectionY] : this.bellow$outerGet(sectionY);
     }
 
     /** Whether the outer section of {@code y} exists now (created if it may). */
@@ -363,18 +388,35 @@ public abstract class MixinChunk_Deep implements IDeepChunk, IDeepChunkInternal,
      * change opens or covers the column.
      */
     @Redirect(
-        method = { "getHeightValue(II)I", "canBlockSeeTheSky(III)Z",
-            "func_150807_a(IIILnet/minecraft/block/Block;I)Z" },
+        method = { "getHeightValue(II)I", "func_150807_a(IIILnet/minecraft/block/Block;I)Z" },
         at = @At(
             value = "FIELD",
             target = "Lnet/minecraft/world/chunk/Chunk;heightMap:[I",
             args = "array=get",
             ordinal = 0),
-        require = 3,
-        allow = 3)
+        require = 2,
+        allow = 2)
     private int bellow$columnHeight(int[] map, int index) {
         return SkyHeights.applies(this.worldObj) ? SkyHeights.get((Chunk) (Object) this, index & 15, index >> 4)
             : map[index];
+    }
+
+    /**
+     * Apart from the others because DragonAPI's coremod replaces the whole body with a call to its CanSeeSkyEvent; its
+     * default answer is corrected by MixinCanSeeSkyEvent_Deep. The self test (HeightProbe) checks the result, whichever
+     * of the two applies.
+     */
+    @Redirect(
+        method = "canBlockSeeTheSky(III)Z",
+        at = @At(
+            value = "FIELD",
+            target = "Lnet/minecraft/world/chunk/Chunk;heightMap:[I",
+            args = "array=get",
+            ordinal = 0),
+        require = 0,
+        allow = 1)
+    private int bellow$skyHeight(int[] map, int index) {
+        return this.bellow$columnHeight(map, index);
     }
 
     @Inject(method = "getPrecipitationHeight(II)I", at = @At("HEAD"), cancellable = true, require = 1)

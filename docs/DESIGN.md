@@ -324,6 +324,15 @@ No núcleo ficam só as primitivas de veio (§5).
   Y 0 fica com o sol pendente até os vizinhos estarem carregados e decorados; aí `DeepStages` faz a luz, no mesmo
   orçamento por tick, e reenvia as seções. O self-test (`HeightProbe`) compara a luz de um chunk inteiro, do piso ao teto,
   com um flood fill independente no 3×3: telhado em Y 300, poço até o piso, poço coberto e reaberto.
+* **Coluna que abre ou fecha, sem Phosphor** (`SunFlood`): uma passada que tira a luz e uma que espalha, no trecho
+  inteiro da coluna, como no moderno. O jeito da 1.7.10 (um `updateLightByType` por bloco do trecho e das quatro colunas
+  ao lado) deixa luz errada, porque cada atualização para a 17 blocos de onde começou, também para a luz que entra por
+  outra coluna do mesmo trecho; a atualização dessa outra coluna já se encontra certa e não espalha nada. Numa
+  simulação com copas de árvore e um telhado posto e tirado, a regra antiga errou em 27 de 30 mundos e a nova em 0 de 200.
+* **Seção nova em Y 0..255**: ao pôr o primeiro bloco de uma seção vazia, a 1.7.10 refaz a luz reta do chunk inteiro sem
+  tirar a que o bloco passou a barrar (manchas claras embaixo). Em mundos com camadas novas a seção é criada antes, com
+  sol só onde a coluna vê o céu, e o bloco segue o caminho normal. A leitura de luz numa seção vazia também passou a
+  olhar a coluna, em vez de responder sempre 15.
 * Detecção do Phosphor no coremod: classe do motor do ArchaicFix presente, Supernova ausente e
   `B:enablePhosphor` não desligado em `config/archaicfix.cfg`.
 
@@ -352,6 +361,8 @@ No núcleo ficam só as primitivas de veio (§5).
 | ChunkAPI 0.8.x | dono do NBT/pacotes | dependência obrigatória; managers próprios |
 | EndlessIDs | formato de EBS | seções profundas são EBS reais; serialização pelos managers |
 | ArchaicFix (Phosphor) | Y em 8 bits | `DeepPhosphorEngine` instalado por mundo |
+| DragonAPI | o coremod troca o corpo de `Chunk.canBlockSeeTheSky` (vira o `CanSeeSkyEvent`) e as chamadas de luz e chuva de `setBlock`; com `require` o servidor não subia | desvio opcional no `Chunk` e a resposta padrão do evento corrigida por `MixinCanSeeSkyEvent_Deep`; o bloqueio da chuva pergunta ao evento dele (`RainEvent`) |
+| Hodgepodge: spawn | a otimização de spawn sorteia de 0 para cima; o mixin dela mudou de pacote na 2.8.10 | desligada em mundos com camada nova, com os dois nomes (`EnvironmentDetector`) |
 | Hodgepodge | `MixinChunk` lança erro fatal para TileEntity em Y<0; remove a lista de chunks do cliente | mixin de TE com prioridade 900 resolve antes; instalador de luz tolera lista nula |
 | Angelica | min/max de seção fixos; TEs criadas só para Y≥0 | mixins tardios; TEs profundas criadas na recepção |
 | EFR | variantes deepslate dos minérios; deepslate na troca da bedrock legada | integração por reflexão (hospedeiros e `DeepslateOreRegistry` dos veios); camada EFR (Y 0..22) continua dele |
@@ -389,17 +400,18 @@ agent, que não altera nenhum arquivo do servidor.
 | plugin | situação abaixo de 0 | caminho |
 |---|---|---|
 | GriefPreventionPlus 13.9 | claims 2D cortados na profundidade global `GriefPrevention.Claims.MaximumDepth` (0 no pack): nada abaixo de 0 é protegido. Os três usos do valor (proteção, baú do auto-claim, pontuação de investimento) só leem a configuração | configuração: `MaximumDepth: -64` (o piso) |
-| WorldEdit 6.1.9 | seleções limitadas a Y ≥ 0, `EditSession` recusa Y < 0, máscaras e navegação param em 0 | agent `AkashicBellow-WorldEdit-6.1.9-*-agent.jar` |
+| WorldEdit 6.1.9 | seleções limitadas a Y 0..255, `EditSession` recusa o resto, máscaras e navegação param em 0, `//regen` perdia tudo abaixo de 0 no chunk | agent `AkashicBellow-WorldEdit-6.1.9-*-agent.jar` |
 | WorldGuard 6.2 | as consultas usam o Y real (correto com o Y corrigido do CraftBukkit); regiões novas vêm das seleções do WorldEdit; as existentes que vão de 0 ao topo não cobrem a camada nova | agent do WorldEdit + `tools/wgdeep.py` para listar as regiões a estender |
 
 **Agent do WorldEdit** (`agent/`, build separado: `./gradlew -p agent build`). Entra na linha de comando como os
 outros agents do pack (`-javaagent:AkashicBellow-WorldEdit-6.1.9-<versão>-agent.jar`).
 
-* **Contrato com o mod**: no Crucible, o Bellow publica o piso de cada mundo como a propriedade de sistema
-  `akashicbellow.floor.<nome do mundo Bukkit>` (em `WorldEvent.Load`). O código injetado lê só essa propriedade
-  (`Integer.getInteger`), sem tocar em classes do mod, que o class loader do plugin não enxerga. Sem o mod, ou num
-  mundo sem camada profunda, a propriedade não existe e o WorldEdit mantém o piso 0.
-* **Tudo ou nada**: quando a primeira classe-alvo é definida, o agent calcula o SHA-256 de todas as 11 classes-alvo
+* **Contrato com o mod**: no Crucible, o Bellow publica os limites de cada mundo nas propriedades de sistema
+  `akashicbellow.floor.<nome do mundo Bukkit>` e `akashicbellow.ceiling.<nome>` (o Y mais alto, em
+  `WorldEvent.Load`). O código injetado lê só essas propriedades (`Integer.getInteger`), sem tocar em classes do mod,
+  que o class loader do plugin não enxerga. Sem o mod, ou num mundo sem camadas novas, elas não existem e o WorldEdit
+  mantém 0..255.
+* **Tudo ou nada**: quando a primeira classe-alvo é definida, o agent calcula o SHA-256 de todas as 12 classes-alvo
   dentro do jar de onde ela veio. Se qualquer uma diferir do WorldEdit 6.1.9, nenhuma é alterada (um WorldEdit meio
   corrigido selecionaria abaixo de 0 e depois recusaria editar ali). O patch do AkashicWE-EID só reescreve
   `BaseBlock`, que não é alvo, então os hashes valem para o jar já corrigido por ele.
@@ -413,14 +425,17 @@ outros agents do pack (`-javaagent:AkashicBellow-WorldEdit-6.1.9-<versão>-agent
   e mantém o bytecode original. As edições só trocam a constante 0 (ou 1) pelo piso, ou comparam com o piso em vez de
   com 0, sem novos desvios, de modo que os stack map frames continuam válidos. Pontos alterados:
   `DataValidatorExtent` (todo bloco escrito; piso lido uma vez por `EditSession`), `CuboidRegion` e
-  `Polygonal2DRegion` (limites da seleção), `AbstractWorld.getMinimumPoint` (cilindro e esfera),
+  `Polygonal2DRegion` (limites da seleção), `AbstractWorld.getMinimumPoint`/`getMaximumPoint` (cilindro e esfera),
+  `BukkitWorld.getMaxY` (o topo, que todas as outras classes consultam) e `BukkitWorld.regenerate`,
   `Polygonal2DSelection`/`CylinderSelection` (API Bukkit usada por outros plugins), `//chunk`, `//expand vert`,
   `//removebelow`, `//fill`, `//drain`, `//fixwater`/`//fixlava`, `//cyl`, o traço de mira (`/jumpto`, ferramentas)
   e a navegação (`/ascend`, `/descend`, `/ceil`, `/up`, `/unstuck`).
-* **Fora do escopo, de propósito**: `//regen` (copia Y 0..255), restauração de snapshots (seções Anvil 0..15) e os
-  laços de neve/grama/degelo, que descem a partir da superfície.
+* **`//regen`** copia o chunk, gera de novo e devolve o que está fora da seleção. A cópia ia de 0 a 255, então as
+  construções abaixo de 0 sumiam com a regeneração de qualquer seleção; agora vai do piso ao teto.
+* **Fora do escopo, de propósito**: restauração de snapshots (seções Anvil 0..15) e o fim dos laços de
+  neve/grama/degelo, que descem a partir da superfície.
 * **Testes**: `./gradlew -p agent test -Pbellow.weJar=<jar do WorldEdit> -Pbellow.serverJar=<server.jar>` aplica
-  o patch às 11 classes com a contagem de pontos esperada (também depois do remapeamento do Guava do Crucible), sobe
+  o patch às 12 classes com a contagem de pontos esperada (também depois do remapeamento do Guava do Crucible), sobe
   uma JVM com o agent para linkar todas
   (verificador de bytecode da JVM) e conferir seleção e validação no piso e abaixo dele, e confere que um jar com
   uma única classe diferente fica intocado.
@@ -862,7 +877,7 @@ do próprio Forge para muitas mudanças num tick, e o pacote é serializado no t
 * Crucible: o servidor de produção foi testado (§10), sem jogadores reais conectados; os plugins foram exercitados
   pelas suas APIs, não por comandos de jogador. Proteção abaixo de 0 exige o agent do WorldEdit na linha de comando,
   `MaximumDepth` no piso no GriefPreventionPlus e as regiões antigas do WorldGuard estendidas (§9.1).
-  `//regen` e restauração de snapshots continuam limitados a Y ≥ 0.
+  A restauração de snapshots do WorldEdit continua limitada a Y 0..255.
 * Memória (medida, §10): −64 custa +40 KB por chunk carregado (+46%); −512 custa +351 KB (5×). Com distância de
   visão 10 (441 chunks por jogador isolado) são ≈ +18 MB por jogador em −64 e ≈ +150 MB em −512, no servidor e no
   cliente. Recomendado: −64 (padrão) a −128; −512 só com RAM sobrando e poucos jogadores espalhados.
@@ -930,7 +945,6 @@ cogumelos e trepadeiras do piso ao teto; beacon e Wither no fundo; mapas, `/setw
 | Monstros com luz de bloco | até 7, como na 1.7.10 | só com luz de bloco 0 | muda o jogo na superfície: decisão do dono do servidor |
 | Linha de neve por altitude | regra da 1.7.10 | começa em Y 80 | muda biomas de Y ≥ 0 já gerados |
 | Bukkit `World.getMaxHeight()` | 256 | 320 | plugins dimensionam cópias de chunk por ele |
-| WorldEdit (agent) | edita até Y 255 | até 319 | o formato interno do 6.1.9 para acima disso não foi auditado |
 | Estalactite que cai (EFR) | vira item após 5 s abaixo de Y 1 | só no fundo do mundo | limite fixo do EFR, sem perda de item |
 
 Mixins de mecânicas secundárias (portas, plantas, comandos, mapa…) usam `require = 0`: se outro mod trocar aquele

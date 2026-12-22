@@ -13,6 +13,7 @@ import com.akashiic.bellow.api.BellowAPI;
 import com.akashiic.bellow.api.DeepConstants;
 import com.akashiic.bellow.api.IDeepWorld;
 import com.akashiic.bellow.compat.archaic.DeepColumnLight;
+import com.akashiic.bellow.compat.dragonapi.RainEvent;
 import com.akashiic.bellow.core.Compat;
 import com.akashiic.bellow.storage.IDeepChunkInternal;
 
@@ -212,11 +213,17 @@ public final class SkyHeights {
         chunk.worldObj.markBlockRangeForRenderUpdate(wx, Math.min(a, b), wz, wx, Math.max(a, b), wz);
     }
 
-    /** What vanilla does, over the whole height of the world. */
+    /** Without another light engine: the light of the part of a column that opened or closed. */
     private static void relightVanilla(World world, Chunk chunk, int x, int z, int old, int height) {
         int wx = (chunk.xPosition << 4) + x, wz = (chunk.zPosition << 4) + z;
         int low = Math.min(old, height), high = Math.max(old, height);
+        if (world.doChunksNearChunkExist(wx, 0, wz, SunFlood.REACH)) {
+            // not markBlocksDirtyVertical: before marking, it runs updateLightByType on every block of the range
+            SunFlood.column(world, wx, wz, low, high, height < old);
+            return;
+        }
         world.markBlocksDirtyVertical(wx, wz, low, high);
+        // light does not cross into chunks that are not loaded: only what falls straight down is known
         int direct = height < old ? 15 : 0;
         for (int y = low; y < high; y++) {
             ExtendedBlockStorage ebs = section(chunk, y >> 4);
@@ -324,14 +331,18 @@ public final class SkyHeights {
         if (height == UNKNOWN) {
             int floor = BellowAPI.getMinY(chunk.worldObj);
             for (height = topOf(chunk); height > floor; height--) {
-                Material material = chunk.getBlock(x, height - 1, z)
-                    .getMaterial();
-                if (material.blocksMovement() || material.isLiquid()) break;
+                if (stopsRain(chunk, chunk.getBlock(x, height - 1, z), x, height - 1, z)) break;
             }
             chunk.precipitationHeightMap[i] = height;
         }
         if (!LegacyGeneration.active()) return height;
         return height <= 0 ? -1 : Math.min(height, 256);
+    }
+
+    private static boolean stopsRain(Chunk chunk, Block block, int x, int y, int z) {
+        if (Compat.dragonApi) return RainEvent.stops(chunk, block, x, y, z);
+        Material material = block.getMaterial();
+        return material.blocksMovement() || material.isLiquid();
     }
 
     /** {@code World.getTopSolidOrLiquidBlock} over the whole world: one above the ground, or the floor. */

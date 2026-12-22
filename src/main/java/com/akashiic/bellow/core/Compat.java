@@ -12,5 +12,8 @@ public final class Compat {
     /** Client with Angelica's Celeritas renderer (set by the late mixin loader). */
     public static boolean angelica;
 
+    /** DragonAPI is loaded: its rain event decides which blocks stop rain (set by the late mixin loader). */
+    public static boolean dragonApi;
+
     private Compat() {}
 }

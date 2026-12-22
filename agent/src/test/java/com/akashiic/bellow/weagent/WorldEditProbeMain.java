@@ -26,11 +26,15 @@ public final class WorldEditProbeMain {
                 .toURL(),
                 new File(args[1]).toURI()
                     .toURL() },
-            null);
+            // the JDK's own modules (BukkitWorld uses javax.script), without this class path
+            ClassLoader.getSystemClassLoader()
+                .getParent());
         boolean patched = args[2].equals("patched");
         int floor = patched ? -64 : 0;
         System.setProperty("akashicbellow.floor.deep", "-64");
         System.setProperty("akashicbellow.floor.null", "-64");
+        System.setProperty("akashicbellow.ceiling.null", "319");
+        System.setProperty("akashicbellow.ceiling.deep", "319");
 
         for (String name : WorldEditPatches.TARGETS.keySet()) {
             Class.forName(name.replace('/', '.'), true, loader);
@@ -68,6 +72,10 @@ public final class WorldEditProbeMain {
             .getMethod("getBlockY")
             .invoke(min);
         check("world minimum point", worldMin == floor, "y=" + worldMin);
+        int worldMax = blockY(
+            cls("world.AbstractWorld").getMethod("getMaximumPoint")
+                .invoke(nullWorld));
+        check("world maximum point", worldMax == (patched ? 319 : 255), "y=" + worldMax);
 
         Object extent = Proxy.newProxyInstance(loader, new Class<?>[] { cls("extent.Extent") }, (p, m, a) -> {
             if (m.getName()
@@ -90,6 +98,13 @@ public final class WorldEditProbeMain {
             extent,
             plain);
         check("validator without floor property", !set(plainValidator, vec(0, -1, 0), stone), "y=-1");
+
+        Object bukkitDeep = bukkitWorld("deep"), bukkitPlain = bukkitWorld("plain");
+        int top = maxWorldY(bukkitDeep), topPlain = maxWorldY(bukkitPlain);
+        check("Bukkit world top", top == (patched ? 319 : 255), "y=" + top);
+        check("Bukkit world top without ceiling property", topPlain == 255, "y=" + topPlain);
+        Object tall = make("regions.CuboidRegion", ws(), bukkitDeep, vec(0, -100, 0), vec(3, 400, 3));
+        check("cuboid clamps to ceiling", maxY(tall) == (patched ? 319 : 255), "maxY=" + maxY(tall));
 
         System.exit(failed ? 1 : 0);
     }
@@ -161,6 +176,27 @@ public final class WorldEditProbeMain {
                     return defaultValue(m.getReturnType());
             }
         });
+    }
+
+    private static Object bukkitWorld(String name) throws Exception {
+        Class<?> type = Class.forName("org.bukkit.World", false, loader);
+        Object world = Proxy.newProxyInstance(loader, new Class<?>[] { type }, (p, m, a) -> {
+            if (m.getName()
+                .equals("getName")) return name;
+            if (m.getName()
+                .equals("getMaxHeight")) return 256;
+            if (m.getName()
+                .equals("hashCode")) return System.identityHashCode(p);
+            return defaultValue(m.getReturnType());
+        });
+        return cls("bukkit.BukkitWorld").getConstructor(type)
+            .newInstance(world);
+    }
+
+    private static int maxWorldY(Object world) throws Exception {
+        return (Integer) world.getClass()
+            .getMethod("getMaxY")
+            .invoke(world);
     }
 
     private static Object defaultValue(Class<?> t) {

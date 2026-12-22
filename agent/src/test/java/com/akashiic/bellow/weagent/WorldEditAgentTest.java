@@ -45,10 +45,11 @@ class WorldEditAgentTest {
 
     static {
         String we = WorldEditPatches.WE;
-        EDITS.put(we + "extent/validation/DataValidatorExtent", 2);
+        EDITS.put(we + "extent/validation/DataValidatorExtent", 4);
         EDITS.put(we + "regions/CuboidRegion", 2);
         EDITS.put(we + "regions/Polygonal2DRegion", 2);
-        EDITS.put(we + "world/AbstractWorld", 1);
+        EDITS.put(we + "world/AbstractWorld", 2);
+        EDITS.put(we + "bukkit/BukkitWorld", 7);
         EDITS.put(we + "bukkit/selections/Polygonal2DSelection", 2);
         EDITS.put(we + "bukkit/selections/CylinderSelection", 2);
         EDITS.put(we + "command/SelectionCommands", 5);

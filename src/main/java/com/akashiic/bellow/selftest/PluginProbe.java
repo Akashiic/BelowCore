@@ -38,6 +38,13 @@ public final class PluginProbe {
                 .equals(published),
             name + "=" + published);
 
+        int maxY = BellowAPI.getMaxY(world);
+        String top = System.getProperty(BukkitFloors.TOP_PREFIX + name);
+        out.check(
+            "ceiling published to Bukkit plugins",
+            (maxY > 256 ? Integer.toString(maxY - 1) : "null").equals(String.valueOf(top)),
+            name + "=" + top);
+
         for (int cx = CHUNK - 1; cx <= CHUNK + 1; cx++) {
             for (int cz = CHUNK - 1; cz <= CHUNK + 1; cz++) world.getChunkFromChunkCoords(cx, cz);
         }
@@ -122,6 +129,89 @@ public final class PluginProbe {
                 for (int dz = 0; dz <= 2; dz++) world.setBlockToAir(x + dx, y, z + dz);
             }
         }
+        worldEditTop(world, cl, weWorld, session, emerald, x, z, out);
+        worldEditRegen(world, cl, weWorld, session, minY, x, z, out);
+    }
+
+    private static void worldEditTop(WorldServer world, ClassLoader cl, Object weWorld, Object session, Object emerald,
+        int x, int z, BukkitProbe.Check out) throws ReflectiveOperationException {
+        int maxY = BellowAPI.getMaxY(world);
+        Class<?> edit = cl.loadClass("com.sk89q.worldedit.EditSession");
+        Object region = region(cl, weWorld, x, maxY - 80, z, x + 2, maxY + 30, z + 2);
+        int changed = (Integer) edit
+            .getMethod(
+                "setBlocks",
+                cl.loadClass("com.sk89q.worldedit.regions.Region"),
+                cl.loadClass("com.sk89q.worldedit.blocks.BaseBlock"))
+            .invoke(session, region, emerald);
+        boolean above = (Boolean) edit
+            .getMethod("setBlock", vectorType(cl), cl.loadClass("com.sk89q.worldedit.blocks.BaseBlock"))
+            .invoke(session, vec(cl, x, maxY, z), emerald);
+        edit.getMethod("flushQueue")
+            .invoke(session);
+        boolean placed = world.getBlock(x, maxY - 1, z) == Blocks.emerald_block
+            && world.getBlock(x + 2, maxY - 80, z + 2) == Blocks.emerald_block;
+        out.check(
+            "WorldEdit edits up to the ceiling and not above",
+            changed == 3 * 3 * 80 && placed && !above,
+            "changed=" + changed + " (expected 720), at both ends: " + placed + ", setBlock(y=" + maxY + ")=" + above);
+        for (int y = maxY - 80; y < maxY; y++) {
+            for (int dx = 0; dx <= 2; dx++) {
+                for (int dz = 0; dz <= 2; dz++) world.setBlockToAir(x + dx, y, z + dz);
+            }
+        }
+    }
+
+    /** {@code //regen} of a selection at the surface: what the chunk has below 0 and above 255 stays. */
+    private static void worldEditRegen(WorldServer world, ClassLoader cl, Object weWorld, Object session, int minY,
+        int x, int z, BukkitProbe.Check out) throws ReflectiveOperationException {
+        int maxY = BellowAPI.getMaxY(world);
+        int x0 = x >> 4 << 4, z0 = z >> 4 << 4;
+        world.setBlock(x0 + 8, minY / 2, z0 + 8, Blocks.gold_block, 0, 3);
+        world.setBlock(x0 + 8, maxY - 5, z0 + 8, Blocks.gold_block, 0, 3);
+        world.setBlock(x, 200, z, Blocks.gold_block, 0, 3);
+        int[] before = outside(world, x0, z0, minY, maxY);
+        Object region = region(cl, weWorld, x, 190, z, x + 2, 210, z + 2);
+        cl.loadClass("com.sk89q.worldedit.world.World")
+            .getMethod(
+                "regenerate",
+                cl.loadClass("com.sk89q.worldedit.regions.Region"),
+                cl.loadClass("com.sk89q.worldedit.EditSession"))
+            .invoke(weWorld, region, session);
+        cl.loadClass("com.sk89q.worldedit.EditSession")
+            .getMethod("flushQueue")
+            .invoke(session);
+        int[] after = outside(world, x0, z0, minY, maxY);
+        int different = 0;
+        for (int i = 0; i < before.length; i++) if (before[i] != after[i]) different++;
+        out.check(
+            "WorldEdit //regen keeps the blocks outside the selection",
+            different == 0 && world.getBlock(x, 200, z) == Blocks.air,
+            different + " blocks changed outside Y 0..255, in the selection: "
+                + world.getBlock(x, 200, z)
+                    .getUnlocalizedName());
+        world.setBlockToAir(x0 + 8, maxY - 5, z0 + 8);
+    }
+
+    private static int[] outside(WorldServer world, int x0, int z0, int minY, int maxY) {
+        int[] blocks = new int[(maxY - 256 - minY) << 8];
+        int i = 0;
+        for (int y = minY; y < maxY; y++) {
+            if (y == 0) y = 256;
+            if (y >= maxY) break;
+            for (int d = 0; d < 256; d++) {
+                int x = x0 + (d & 15), z = z0 + (d >> 4);
+                blocks[i++] = Block.getIdFromBlock(world.getBlock(x, y, z)) << 4 | world.getBlockMetadata(x, y, z) & 15;
+            }
+        }
+        return blocks;
+    }
+
+    private static Object region(ClassLoader cl, Object weWorld, int x1, int y1, int z1, int x2, int y2, int z2)
+        throws ReflectiveOperationException {
+        return cl.loadClass("com.sk89q.worldedit.regions.CuboidRegion")
+            .getConstructor(cl.loadClass("com.sk89q.worldedit.world.World"), vectorType(cl), vectorType(cl))
+            .newInstance(weWorld, vec(cl, x1, y1, z1), vec(cl, x2, y2, z2));
     }
 
     private static void worldGuard(Object bworld, Object wg, int minY, int x, int z, BukkitProbe.Check out)

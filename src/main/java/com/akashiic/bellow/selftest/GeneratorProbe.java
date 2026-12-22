@@ -290,8 +290,8 @@ public final class GeneratorProbe implements IDeepGenerator {
         List<String> recorded = DeepWorlds.recordedGenerators(world);
         check.check(
             "generators of the dimension recorded in akashicbellow.dat",
-            Arrays.asList(TestLayer.ID, ID + "@" + VERSION, ID2)
-                .equals(recorded),
+            // mods of the pack may have generators too
+            recorded.containsAll(Arrays.asList(TestLayer.ID, ID + "@" + VERSION, ID2)),
             "" + recorded);
         DeepStages.drain(world); // what earlier checks queued
         int calls0 = p.terrainCalls.size();

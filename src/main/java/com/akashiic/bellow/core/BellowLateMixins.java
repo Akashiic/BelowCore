@@ -41,6 +41,9 @@ public class BellowLateMixins implements ILateMixinLoader {
             mixins.add("buildcraft.MixinChunkProperty_Deep");
             mixins.add("buildcraft.MixinDimensionProperty_Deep");
         }
+        // DragonAPI turns two Chunk questions into events of its own; their default answers used the 0..256 height map
+        Compat.dragonApi = loadedMods.contains("DragonAPI");
+        if (Compat.dragonApi) mixins.add("dragonapi.MixinCanSeeSkyEvent_Deep");
         return mixins;
     }
 }

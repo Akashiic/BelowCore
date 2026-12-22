@@ -15,7 +15,10 @@ public final class EnvironmentDetector {
 
     private static final String ARCHAIC_ENGINE = "org.embeddedt.archaicfix.lighting.world.lighting.LightingEngine";
 
-    private static final String HODGEPODGE_SPAWNER = "com.mitchej123.hodgepodge.mixins.early.minecraft.MixinSpawnerAnimals_optimizeSpawning";
+    /** The second name since Hodgepodge 2.8 (the TEOF server has 2.8.10). */
+    private static final String[] HODGEPODGE_SPAWNER = {
+        "com.mitchej123.hodgepodge.mixins.early.minecraft.MixinSpawnerAnimals_optimizeSpawning",
+        "com.mitchej123.hodgepodge.mixins.early.minecraft.world.MixinSpawnerAnimals_optimizeSpawning" };
 
     /** Present on Crucible (and Thermos/Cauldron) servers. */
     public static final String CRAFTBUKKIT_SERVER = "org.bukkit.craftbukkit.v1_7_R4.CraftServer";
@@ -45,7 +48,8 @@ public final class EnvironmentDetector {
      * mixin keep vanilla's.
      */
     public static boolean isHodgepodgeSpawnerActive() {
-        return classExists(HODGEPODGE_SPAWNER) && readFlag("config/hodgepodge.cfg", "optimizeMobSpawning");
+        return (classExists(HODGEPODGE_SPAWNER[0]) || classExists(HODGEPODGE_SPAWNER[1]))
+            && readFlag("config/hodgepodge.cfg", "optimizeMobSpawning");
     }
 
     /** A boolean of a Forge config file that defaults to true (also when the file or the entry do not exist yet). */

@@ -25,11 +25,13 @@ import com.akashiic.bellow.world.SkyHeights;
 
 /**
  * Self test of the full height of the world: blocks up to Y 319, column heights from the floor to the ceiling, and sun
- * light in both. Light is compared with an independent flood fill over the 3x3 chunks around, not with chosen values
+ * light in both. Light is compared with an independent flood fill over the 5x5 chunks around, not with chosen values
  * only.
  */
 public final class HeightProbe {
 
+    /** Blocks along the side of the 5x5 chunks a flood fill covers; the light of the middle 3x3 is exact. */
+    private static final int SIZE = 80;
     private static final int CX = 6000, CZ = 6000, OLD_CX = 6020, MARK_CX = 6040;
 
     private final WorldServer world;
@@ -50,6 +52,7 @@ public final class HeightProbe {
         if (probe.maxY <= 256) return;
         load(world, CX, CZ, 2);
         DeepStages.drain(world);
+        probe.settle();
         probe.bounds();
         probe.roof();
         probe.shaft();
@@ -116,6 +119,8 @@ public final class HeightProbe {
     /** A roof across the border of the old world, over chunk borders. */
     private void roof() {
         int r = 9;
+        this.canopy(Blocks.leaves);
+        this.compare("light in a canopy at Y 240");
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) this.world.setBlock(this.x + dx, 300, this.z + dz, Blocks.stone, 0, 3);
         int under = this.sky(this.x, 299, this.z), over = this.sky(this.x, 301, this.z);
@@ -132,6 +137,23 @@ public final class HeightProbe {
             this.sky(this.x, 299, this.z) == 15 && this.sky(this.x, 200, this.z) == 15,
             "Y 299: " + this.sky(this.x, 299, this.z) + ", Y 200: " + this.sky(this.x, 200, this.z));
         this.compare("light after the roof");
+        this.canopy(Blocks.air);
+        this.compare("light after the canopy");
+    }
+
+    /** Crowns with holes under the roof: light that comes in from many sides, which one update per block got wrong. */
+    private void canopy(Block block) {
+        java.util.Random random = new java.util.Random(7);
+        for (int crown = 0; crown < 40; crown++) {
+            int cx = random.nextInt(25) - 12, cy = 236 + random.nextInt(14), cz = random.nextInt(25) - 12;
+            int r = 2 + random.nextInt(3);
+            for (int dx = -r; dx <= r; dx++) for (int dy = -r; dy <= r; dy++) for (int dz = -r; dz <= r; dz++) {
+                boolean hole = random.nextInt(8) == 0;
+                if (hole || dx * dx + dy * dy + dz * dz > r * r || cx + dx == 0 && cz + dz == 0) continue;
+                // meta 4: placed by a player, does not decay
+                this.world.setBlock(this.x + cx + dx, cy + dy, this.z + cz + dz, block, block == Blocks.air ? 0 : 4, 2);
+            }
+        }
     }
 
     /** A shaft from the surface to the floor of the world, with a chamber at its side. */
@@ -194,10 +216,10 @@ public final class HeightProbe {
             "from the saved map " + same + ", from the blocks " + blocks);
     }
 
-    /** Sky light of the centre chunk against a flood fill over the 3x3 around it. */
-    private void compare(String what) {
-        int size = 48, height = this.maxY - this.minY;
-        int x0 = (CX - 1) << 4, z0 = (CZ - 1) << 4;
+    /** The sky light the blocks call for: a flood fill over the 5x5 chunks around the probe. */
+    private byte[] flood() {
+        int size = SIZE, height = this.maxY - this.minY;
+        int x0 = (CX - 2) << 4, z0 = (CZ - 2) << 4;
         byte[] light = new byte[size * size * height];
         byte[] opacity = new byte[light.length];
         int[] queue = new int[light.length * 2];
@@ -232,16 +254,65 @@ public final class HeightProbe {
                 }
             }
         }
+        return light;
+    }
+
+    /**
+     * Generators of other mods may write blocks without relighting them (DragonAPI's skipLighting), and the vanilla
+     * engine takes such light for a source. Reported, and put right before the probe, so that it is not taken for an
+     * error of the light that the probe causes. Outside Y 0..255 nothing may be wrong.
+     */
+    private void settle() {
+        byte[] light = this.flood();
+        int x0 = (CX - 2) << 4, z0 = (CZ - 2) << 4;
         int outside = 0, inside = 0;
-        String first = "";
-        for (int ly = 0; ly < height; ly++) for (int lz = 16; lz < 32; lz++) for (int lx = 16; lx < 32; lx++) {
+        for (int i = 0; i < light.length; i++) {
+            int lx = i % SIZE, lz = i / SIZE % SIZE, y = this.minY + i / (SIZE * SIZE);
+            if (lx < 16 || lx >= 64 || lz < 16 || lz >= 64 || this.sky(x0 + lx, y, z0 + lz) == light[i]) continue;
+            if (y < 0 || y > 255) outside++;
+            else inside++;
+            this.world.setLightValue(EnumSkyBlock.Sky, x0 + lx, y, z0 + lz, light[i]);
+        }
+        this.check.check(
+            "light of the terrain as generated is right outside Y 0..255",
+            outside == 0,
+            outside + " different outside, " + inside + " inside (left by the generators of Y 0..255, corrected)");
+    }
+
+    /** Sky light of the centre chunk against {@link #flood()}. */
+    private void compare(String what) {
+        byte[] light = this.flood();
+        int size = SIZE, height = this.maxY - this.minY;
+        int x0 = (CX - 2) << 4, z0 = (CZ - 2) << 4;
+        int outside = 0, inside = 0;
+        StringBuilder first = new StringBuilder();
+        for (int ly = 0; ly < height; ly++) for (int lz = 32; lz < 48; lz++) for (int lx = 32; lx < 48; lx++) {
             int y = this.minY + ly;
             int is = this.sky(x0 + lx, y, z0 + lz), should = light[(ly * size + lz) * size + lx];
             if (is == should) continue;
             if (y < 0 || y > 255) outside++;
             else inside++;
-            if (first.isEmpty())
-                first = ", first at " + (lx & 15) + " " + y + " " + (lz & 15) + ": " + is + " for " + should;
+            if (outside + inside > 5) continue;
+            first.append("; ")
+                .append(x0 + lx)
+                .append(' ')
+                .append(y)
+                .append(' ')
+                .append(z0 + lz)
+                .append(": ")
+                .append(is)
+                .append(" for ")
+                .append(should);
+            for (int[] d : new int[][] { { 0, 0, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 },
+                { 0, 0, -1 } }) {
+                int bx = x0 + lx + d[0], by = y + d[1], bz = z0 + lz + d[2];
+                first.append(d[0] == 0 && d[1] == 0 && d[2] == 0 ? " in " : ", ")
+                    .append(
+                        this.world.getBlock(bx, by, bz)
+                            .getUnlocalizedName())
+                    .append(' ')
+                    .append(this.sky(bx, by, bz));
+            }
         }
         this.check.check(
             what + " equals a flood fill",
