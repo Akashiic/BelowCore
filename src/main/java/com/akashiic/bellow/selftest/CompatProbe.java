@@ -120,6 +120,7 @@ public final class CompatProbe {
             probe.out.add("INFO isolated recheck of " + probe.only.size() + " flagged items");
             probe.place();
             probe.entities();
+            probe.findings += EntityLimitProbe.run(probe.world, probe.ox - 20, probe.oz - 20, probe.out);
             FMLCommonHandler.instance()
                 .bus()
                 .register(probe);
@@ -131,6 +132,7 @@ public final class CompatProbe {
         probe.mechanics = new MechanicsProbe(probe.world, probe.ox + 4, probe.cursorZ + 4);
         probe.mechanics.setup(probe.out);
         probe.cursorZ += 12;
+        probe.findings += EntityLimitProbe.run(probe.world, probe.ox - 20, probe.oz - 20, probe.out);
         probe.out
             .add("INFO probe area: x " + probe.ox + ".." + (probe.ox + 192) + " z " + probe.oz + ".." + probe.cursorZ);
         FMLCommonHandler.instance()

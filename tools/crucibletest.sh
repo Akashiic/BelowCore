@@ -44,6 +44,9 @@ case "$level" in */*|.*|"") echo "refusing: unexpected level-name '$level'" >&2;
 agents=()
 for a in *-agent.jar; do [ -f "$a" ] && agents+=("-javaagent:$PWD/$a"); done
 JAVA=${JAVA:-java}
+# bench measures the heap after System.gc(): with the production flag that call does nothing and garbage is counted
+gc=-XX:+DisableExplicitGC
+[ "$phase" = bench ] && gc=-XX:-DisableExplicitGC
 log="crucibletest-$phase.log"
 # Stall watchdog: if no report appears STALL seconds (default 600) after "Done", dump the threads once to
 # crucibletest-<phase>-stall.txt (the report is written only when the whole test finished).
@@ -66,7 +69,7 @@ exec 3< <(exec sleep 86400)
 sleeper=$!
 timeout "${TIMEOUT:-3600}" "$JAVA" -Duser.timezone=America/Sao_Paulo -Dterminal.jline=false -Dterminal.ansi=true \
   -Dfile.encoding=UTF8 -Xms"${HEAP:-9216M}" -Xmx"${HEAP:-9216M}" -XX:+UseG1GC -XX:+ParallelRefProcEnabled \
-  -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC \
+  -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions "$gc" \
   -XX:G1NewSizePercent="${G1NEW:-5}" -XX:G1MaxNewSizePercent="${G1MAXNEW:-30}" -XX:G1HeapRegionSize=16M \
   -XX:G1ReservePercent=15 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 \
   -XX:InitiatingHeapOccupancyPercent=20 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 \

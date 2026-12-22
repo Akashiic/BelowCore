@@ -43,7 +43,20 @@ public class BellowLateMixins implements ILateMixinLoader {
         }
         // DragonAPI turns two Chunk questions into events of its own; their default answers used the 0..256 height map
         Compat.dragonApi = loadedMods.contains("DragonAPI");
-        if (Compat.dragonApi) mixins.add("dragonapi.MixinCanSeeSkyEvent_Deep");
+        if (Compat.dragonApi) {
+            mixins.add("dragonapi.MixinCanSeeSkyEvent_Deep");
+            mixins.add("dragonapi.MixinInertEntity_Deep");
+            mixins.add("dragonapi.MixinParticleEntity_Deep");
+        }
+        if (loadedMods.contains("ChromatiCraft")) {
+            mixins.add("chromaticraft.MixinEntityDataCrystal_Deep");
+            mixins.add("chromaticraft.MixinItemT2EnderEye_Deep");
+        }
+        if (loadedMods.contains("ReactorCraft")) mixins.add("reactorcraft.MixinEntityNuclearWaste_Deep");
+        if (loadedMods.contains("aether_legacy")) mixins.add("aether.MixinEntityParachute_Deep");
+        if (loadedMods.contains("CoroAI")) mixins.add("coroutil.MixinMovingBlock_Deep");
+        if (loadedMods.contains("Mekanism")) mixins.add("mekanism.MixinEntityBalloon_Deep");
+        if (loadedMods.contains("xreliquary")) mixins.add("reliquary.MixinEntityKrakenSlime_Deep");
         return mixins;
     }
 }

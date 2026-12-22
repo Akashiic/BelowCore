@@ -362,7 +362,10 @@ No núcleo ficam só as primitivas de veio (§5).
 | EndlessIDs | formato de EBS | seções profundas são EBS reais; serialização pelos managers |
 | ArchaicFix (Phosphor) | Y em 8 bits | `DeepPhosphorEngine` instalado por mundo |
 | DragonAPI | o coremod troca o corpo de `Chunk.canBlockSeeTheSky` (vira o `CanSeeSkyEvent`) e as chamadas de luz e chuva de `setBlock`; com `require` o servidor não subia | desvio opcional no `Chunk` e a resposta padrão do evento corrigida por `MixinCanSeeSkyEvent_Deep`; o bloqueio da chuva pergunta ao evento dele (`RainEvent`) |
-| Hodgepodge: spawn | a otimização de spawn sorteia de 0 para cima; o mixin dela mudou de pacote na 2.8.10 | desligada em mundos com camada nova, com os dois nomes (`EnvironmentDetector`) |
+| DragonAPI: entidades de efeito | `InertEntity` tem cópia própria do vazio em Y −64 e `ParticleEntity` morre fora de 0..256: auroras, pulsos e luzes do ChromatiCraft sumiam | piso e teto do mundo (`MixinInertEntity_Deep`, `MixinParticleEntity_Deep`) |
+| ChromatiCraft, ReactorCraft: itens que não caem no vazio | cristal de dados, olho de ender nível 2 e lixo nuclear soltos abaixo de 0 eram puxados para Y 0, dentro da rocha (o olho saía voando) | o limite é o piso do mundo |
+| Aether, CoroUtil, Reliquary, Mekanism | paraquedas, blocos arremessados e o projétil do Kraken sumiam abaixo de 0; o projétil também acima de 256 e o balão estourava em 255 | piso e teto do mundo |
+| Hodgepodge: spawn | a otimização de spawn sorteia de 0 para cima; o mixin dela mudou de pacote na 2.8.10 | o sorteio dela passa a começar no piso (`MixinSpawnerAnimals_DeepHodgepodge`), reconhecida pelos dois nomes de classe (`EnvironmentDetector`) |
 | Hodgepodge | `MixinChunk` lança erro fatal para TileEntity em Y<0; remove a lista de chunks do cliente | mixin de TE com prioridade 900 resolve antes; instalador de luz tolera lista nula |
 | Angelica | min/max de seção fixos; TEs criadas só para Y≥0 | mixins tardios; TEs profundas criadas na recepção |
 | EFR | variantes deepslate dos minérios; deepslate na troca da bedrock legada | integração por reflexão (hospedeiros e `DeepslateOreRegistry` dos veios); camada EFR (Y 0..22) continua dele |
@@ -871,6 +874,45 @@ contra a beta.7: bootstrap, full e reload PASS.
 
 O reenvio da seção 0 para jogadores não é exercitado aqui (o self-test do servidor não tem jogadores): o caminho é o
 do próprio Forge para muitas mudanças num tick, e o pacote é serializado no teste.
+
+### 10.9 Crucible com o pack completo (API 8, 2026-12-22)
+
+Cópia do servidor do TEOF 4.1 (Crucible, todos os mods e plugins menos BungeeGuard, DiscordSRV e CastleOfStone), sem
+rede, piso −128 e teto 320, `MaximumDepth: -128` no GriefPreventionPlus. O que o teste no pack achou e o Forge de
+desenvolvimento não mostrava:
+
+| achado | correção |
+|---|---|
+| o servidor não subia: o DragonAPI reescreve `canBlockSeeTheSky` | §9, `MixinCanSeeSkyEvent_Deep` |
+| nenhum spawn natural abaixo de 0 com o Hodgepodge 2.8.10 | §9, `EnvironmentDetector` |
+| blocos escuros ou claros demais embaixo de árvores depois de abrir ou fechar uma coluna | §7, `SunFlood` e seção nova |
+| mais 6 blocos escuros: `markBlocksDirtyVertical` roda `updateLightByType` em cada bloco do trecho antes de marcar, e a passada nova encontrava os vizinhos já acesos e parava | não é mais chamado antes do `SunFlood` |
+| `//regen` apagava o subsolo do chunk; WorldEdit parava em Y 255 | §9.1 |
+| efeitos do ChromatiCraft morriam abaixo de 0; uma varredura do bytecode de todos os jars (`posY` comparado com 0, 255, 256 ou −64) achou mais seis entidades e um item com limite próprio | §9; a sonda `EntityLimitProbe` roda em `compat` e `compatrecheck` |
+| `bench` contava lixo como memória: a linha de comando de produção desliga o `System.gc()` | `tools/crucibletest.sh` religa só nessa fase |
+
+Fora do BelowCore, o pack pode travar ao gerar floresta mágica: com `fixTreeGenWorldLeak=true`, o Salis Arcana zera o
+`worldObj` da árvore grande do Thaumcraft quando ela termina. Se a árvore gera o chunk vizinho no meio do caminho, o mesmo
+objeto roda aninhado, volta com o mundo nulo e `genTreeLayer` engole a exceção sem avançar o laço, para sempre. Contorno:
+`B:fixTreeGenWorldLeak=false` em `config/salisarcana/bugfixes.cfg`.
+
+Fases da `tools/crucibletest.sh` com o VitaGenesis gerando a camada:
+
+| fase | resultado |
+|---|---|
+| `full` sem outro gerador | PASS, 128 verificações |
+| `full` com o VitaGenesis | reprovam só 4 verificações que supõem o gerador de teste sozinho (câmaras escavadas que o VitaGenesis preenche) |
+| self-test do VitaGenesis (`bootstrap`, `full`, `reload`) | PASS |
+| `compat` | 4243 blocos com TileEntity e 759 entidades. A base de controle em Y 8 foi destruída pelas próprias máquinas e bichos da sonda (1149 perdas lá, 8 no fundo); as 8 do fundo, isoladas em `compatrecheck`, são idênticas nas duas alturas |
+| `compatverify` | PASS: 2313/2508 iguais depois de reabrir; 164 mudam também no controle; o resto se perde nas duas alturas (jarro de alma vazio do ThaumicHorizons, já descrito em §10) |
+| `chunkload` | PASS |
+
+Custo com o pack, 529 chunks novos (memória, geração, pacote e disco, por chunk): sem a camada, 98 KB, 23,7 ms, 9,9 KB e
+12,9 KB; com piso −128, teto 320 e VitaGenesis, 208 KB, 30,2 ms, 18,9 KB e 20,9 KB.
+
+O terreno gerado pelo pack em Y ≥ 0 já sai com luz errada em
+alguns blocos (mods que geram sem reacender); medido num mundo igual, há mais deles com o BelowCore desligado naquela
+dimensão (1793) do que ligado (764). O teste conta esses blocos, corrige e só então mede.
 
 ## 11. Riscos abertos (beta)
 

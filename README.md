@@ -48,8 +48,9 @@ O mod é obrigatório **no servidor e no cliente**.
 * **WorldEdit 6.1.9**: adicione o agent à linha de comando do servidor, junto dos outros agents
   (`-javaagent:AkashicBellow-WorldEdit-6.1.9-<versão>-agent.jar`; build: `./gradlew -p agent build`). Ele só altera o
   WorldEdit 6.1.9 exato (SHA-256 de cada classe) e não toca em nenhum arquivo; no log aparece
-  `[AkashicBellow-WE] WorldEdit 6.1.9 verified`. Sem ele, seleções e edições param em Y 0.
-* **GriefPreventionPlus**: `GriefPrevention.Claims.MaximumDepth: -64` (o piso) em `GriefPreventionData/config.yml`;
+  `[AkashicBellow-WE] WorldEdit 6.1.9 verified`. Sem ele, seleções e edições ficam em Y 0..255, e um
+  `//regen` apaga o que o chunk tem abaixo de 0. Use o agent do mesmo build do mod.
+* **GriefPreventionPlus**: `GriefPrevention.Claims.MaximumDepth` igual ao piso do mundo (−64, ou −128 no TEOF) em `GriefPreventionData/config.yml`;
   com 0 os claims não protegem nada abaixo de Y 0.
 * **WorldGuard**: regiões antigas que vão de 0 ao topo não cobrem a camada nova. `tools/wgdeep.py <servidor>` lista
   essas regiões (só leitura) com os comandos para estendê-las (`//pos1`, `//pos2`, `/rg redefine`).
